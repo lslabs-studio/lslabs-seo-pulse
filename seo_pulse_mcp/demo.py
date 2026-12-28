@@ -5,7 +5,7 @@ from importlib.resources import files
 from string import Template
 
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 
 from .branding import WEBSITE_URL
 from .checkup import METRICS, QUESTIONS, build_checkup
@@ -55,6 +55,15 @@ async def demo_page(request):
         return PlainTextResponse("查無此健檢項目。", status_code=404)
     html = await run_in_threadpool(sample_html, question)
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300", "Referrer-Policy": "no-referrer"})
+
+
+async def demo_image(request):
+    question = request.path_params["question"]
+    if question not in QUESTIONS:
+        return PlainTextResponse("查無此健檢項目。", status_code=404)
+    image = files(__package__).joinpath("templates", question + ".jpg")
+    return Response(await run_in_threadpool(image.read_bytes), media_type="image/jpeg",
+                    headers={"Cache-Control": "public, max-age=3600"})
 
 
 async def demo_download(request):

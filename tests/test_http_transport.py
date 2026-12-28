@@ -66,11 +66,17 @@ def test_local_http_serves_the_same_fixture_checkup_in_html_and_json(monkeypatch
             page = client.get("/demo", params={"question": question})
             assert page.status_code == 200 and "示範資料" in page.text
             assert "/demo/report.json?question=" + question in page.text
+            image_path = f"/demo/{question}.jpg"
+            assert page.text.count(f'content="https://pulse.lslabs.tw{image_path}"') == 2
+            card = client.get(image_path)
+            assert card.status_code == 200 and card.headers["content-type"] == "image/jpeg"
+            assert card.content.startswith(bytes.fromhex("ffd8"))
             response = client.get("/demo/report.json", params={"question": question})
             assert response.status_code == 200
             assert response.headers["content-disposition"] == f'attachment; filename="seo-pulse-{question}-sample.json"'
             assert response.json() == server.website_checkup(question)
         assert client.get("/demo", params={"question": "unknown"}).status_code == 404
+        assert client.get("/demo/unknown.jpg").status_code == 404
 
 
 # --- A6: safety gate for non-loopback binding ------------------------------------

@@ -323,9 +323,10 @@ def build_mcp(runtime=None, **options):
         server.tool(name=function.__name__, title=title, annotations=_annotations(title),
                     description=_description(function))(_offloaded(function, runtime))
     if hasattr(server, "custom_route"):  # The offline tool-function stub has no HTTP transport.
-        from .demo import demo_download, demo_page
+        from .demo import demo_download, demo_image, demo_page
         server.custom_route("/demo", methods=["GET"])(demo_page)
         server.custom_route("/demo/report.json", methods=["GET"])(demo_download)
+        server.custom_route("/demo/{question}.jpg", methods=["GET"])(demo_image)
     return server
 
 
