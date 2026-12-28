@@ -1,5 +1,7 @@
 # LS-Labs SEO Pulse
 
+[SEO Pulse 產品頁](https://lslabs.tw/seo-pulse/) · [LS-Labs 官網](https://lslabs.tw/)
+
 **把 SEO Pulse 接到你的 AI，直接問「這週 Google 搜尋帶來的點擊變少了嗎？」** AI 會查詢你授權的網站，告訴你哪些變化可以確認、依據是什麼，以及接下來先查哪裡。想看完整週報，在同一段對話接著問就好。
 
 SEO Pulse 是開源、可自建的唯讀 MCP 伺服器。它向 AI 提供 Google Search Console（GSC）和 Google Analytics 4（GA4）工具、[14 條判讀規則](docs/rules.md)與回覆指引。安裝 MCP 即可使用，不必另裝 Skill 或開啟網站。資料查詢與計算在伺服器完成，AI 負責按問題整理答案。
