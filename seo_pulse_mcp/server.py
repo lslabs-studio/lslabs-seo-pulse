@@ -44,13 +44,13 @@ except ImportError:
 from .caller import Caller, current_caller
 from .connectors import get_connectors
 from .connectors.fixture import FixtureGSCConnector
-from .hosts import exclude_hosts
+from . import payload
 from .anomalies import detect_anomalies as calculate_anomalies
 
 from .branding import DISPLAY_NAME, ICON_URL, PACKAGE_VERSION, WEBSITE_URL
 from .checkup import build_checkup
 from .render import render_markdown
-from .report import build_weekly_report, read_ga4_report
+from .report import build_weekly_report, read_ga4_report, read_gsc_report
 from .resources import validate_site_url, validate_property_id, resolve_production_hosts, resolve_report_settings
 from .runtime import ToolRuntime
 from .settings import load_settings
@@ -117,8 +117,11 @@ _TOOLS = []
 
 def _tool(title):
     def register(function):
-        _TOOLS.append((function, title))
-        return function
+        @functools.wraps(function)
+        def checked(*args, **kwargs):
+            return payload.checked(function(*args, **kwargs))
+        _TOOLS.append((checked, title))
+        return checked
     return register
 
 
@@ -145,6 +148,14 @@ def list_ga4_properties() -> list[dict]:
     return get_connectors(require_hosts=False)[1].list_properties()
 
 
+def _search_connector(site_url):
+    site_url = validate_site_url(site_url)
+    _require(site_url, NEED_SITE)
+    settings = load_settings()
+    hosts = resolve_production_hosts(None, site_url, settings)
+    return get_connectors(settings, site_url=site_url, production_hosts=hosts)[0]
+
+
 @_tool("查詢 GSC 數據")
 def gsc_query(start_date: str, end_date: str, dimensions: list[str],
               filters: dict | None = None, site_url: str | None = None) -> list[dict]:
@@ -153,16 +164,15 @@ def gsc_query(start_date: str, end_date: str, dimensions: list[str],
 
     query/page rows may omit traffic and must not be summed as site totals.
     Use unfiltered dimensions=["date"] for property totals; missing rows are not confirmed zeros.
+    Returns a list of up to 200 rows, fewer for long values. If too large, narrow the dates,
+    filter by page or query, or use gsc_compare_weeks for a marked weekly preview.
 
     site_url: 選填，例如 sc-domain:example.com 或 https://example.com/；
     省略時使用伺服器環境變數 SEO_PULSE_GSC_SITE_URL。
     """
-    site_url = validate_site_url(site_url)
-    _require(site_url, NEED_SITE)
-    settings = load_settings()
-    hosts = resolve_production_hosts(None, site_url, settings)
-    gsc, _ = get_connectors(settings, site_url=site_url, production_hosts=hosts)
-    return gsc.query(start_date, end_date, dimensions, filters)
+    data = read_gsc_report(_search_connector(site_url), (start_date, end_date), dimensions,
+                           filters, max_rows=payload.MAX_ROWS)
+    return payload.detail("gsc", data, include_metadata=False)
 
 
 def _ga4_request(property_id, production_hosts, site_url):
@@ -186,14 +196,14 @@ def ga4_report(start_date: str, end_date: str, property_id: str | None = None,
     site_url: 選填，對應的 GSC 屬性，用來推導正式網域與同網域子網域。
     include_metadata: 分析時請設 true，回傳 rows 與 data_quality（取樣、門檻、時區等）；
     預設 false 保留舊版 list，該格式不包含品質資訊，不可據此認定資料完整。
+    Up to 200 filtered rows, fewer for long values. Oversized lists fail explicitly.
+    With include_metadata=true, never sum a truncated preview or use it for alerts.
     """
     property_id, settings = _ga4_request(property_id, production_hosts, site_url)
     hosts = settings.production_hosts
     _, ga4 = get_connectors(settings, property_id=property_id, production_hosts=hosts)
-    if not include_metadata:
-        return exclude_hosts(ga4.report(start_date, end_date), hosts, settings)
-    rows, quality = read_ga4_report(ga4, start_date, end_date, settings, hosts)
-    return {"rows": rows, "data_quality": quality}
+    data = read_ga4_report(ga4, start_date, end_date, settings, hosts)
+    return payload.detail("ga4", data, include_metadata)
 
 
 def week_ranges(end_date):
@@ -207,15 +217,18 @@ def gsc_compare_weeks(end_date: str, dimensions: list[str] | None = None,
                       filters: dict | None = None, site_url: str | None = None) -> dict:
     """搜尋詞或頁面追查。全站週變動、部分週與報告措辭請先用 website_checkup(search)。
     Compare seven days ending on end_date with preceding seven days.
+    Up to 100 rows per period. If truncated, do not compare previews. Carry each period's
+    data_quality into detect_anomalies or narrow the search with filters.
 
     site_url: 選填，用法與 gsc_query 相同。
     預設為不完整的 query/page 診斷明細，不是全站總數；查全站請傳 dimensions=["date"] 且不加 filters。
     """
-    site_url = validate_site_url(site_url)
     start, end, prior_start, prior_end = week_ranges(end_date)
+    gsc = _search_connector(site_url)
     dims = dimensions if dimensions is not None else ["query", "page"]
-    return {"current": gsc_query(start, end, dims, filters, site_url=site_url),
-            "previous": gsc_query(prior_start, prior_end, dims, filters, site_url=site_url)}
+    current = read_gsc_report(gsc, (start, end), dims, filters, max_rows=payload.MAX_ROWS // 2)
+    previous = read_gsc_report(gsc, (prior_start, prior_end), dims, filters, max_rows=payload.MAX_ROWS // 2)
+    return payload.comparison("gsc", current, previous)
 
 
 @_tool("比較 GA4 週對週")
@@ -223,6 +236,8 @@ def ga4_compare_weeks(end_date: str, property_id: str | None = None,
                       production_hosts: list[str] | str | None = None, site_url: str | None = None) -> dict:
     """逐管道列出工作階段才用。Google 流量與訂單的關係先用 website_checkup(google_outcomes)。
     Compare filtered GA4 rows for adjacent inclusive seven-day windows.
+    Use channel_sessions only when channels_comparable is true. Those totals are computed
+    before limiting previews to at most 100 rows per period. Never sum truncated previews.
 
     property_id、production_hosts、site_url：選填，用法與 ga4_report 相同。
     data_quality 保留每期 Google 品質 metadata；日期依各期 GA4 資源時區。
@@ -231,10 +246,9 @@ def ga4_compare_weeks(end_date: str, property_id: str | None = None,
     hosts = settings.production_hosts
     start, end, prior_start, prior_end = week_ranges(end_date)
     _, connector = get_connectors(settings, property_id=property_id, production_hosts=hosts)
-    current, current_quality = read_ga4_report(connector, start, end, settings, hosts)
-    previous, previous_quality = read_ga4_report(connector, prior_start, prior_end, settings, hosts)
-    return {"current": current, "previous": previous,
-            "data_quality": {"current": current_quality, "previous": previous_quality}}
+    current = read_ga4_report(connector, start, end, settings, hosts)
+    previous = read_ga4_report(connector, prior_start, prior_end, settings, hosts)
+    return payload.comparison("ga4", current, previous)
 
 
 @_tool("偵測異常")
@@ -242,8 +256,9 @@ def detect_anomalies(current: dict, previous: dict, rules: dict | None = None) -
     """Apply A1–A14; baseline is the prior four-week average.
 
     gsc is diagnostic detail; supply gsc_site (unfiltered date-only rows) on each snapshot and
-    baseline for site rules. Missing rows are unknown. Pass per-period data_quality from GA4
-    tools; A13 requires explicit cross_source_comparable=true after verifying scope/timezone.
+    baseline for site rules. Missing rows are unknown. Never use truncated previews.
+    Pass per-period data_quality from the source tools. A13 requires explicit
+    cross_source_comparable=true after verifying scope/timezone.
     """
     return calculate_anomalies(current, previous, rules)
 
@@ -289,7 +304,7 @@ def weekly_report(end_date: str | None = None, top_n: int = 20,
     與來源時區另列；空資料為 null，不推定零。未核對跨來源範圍時不評估 A13。
 
     end_date: ISO 日期（YYYY-MM-DD），本週最後一天；省略時示範用樣本最後一日，實站用報告時區今天減 GSC 延遲天數。
-    top_n: 回傳的異常筆數上限（依優先序排序），findings_total 為總數。
+    top_n: 回傳的異常筆數上限（1–100，依優先序排序），findings_total 為總數。
     site_url: 選填，GSC 網站（sc-domain: 或 http(s):// 開頭）；省略時退回環境變數
     SEO_PULSE_GSC_SITE_URL。
     property_id: 選填，純數字的 GA4 資源 ID；省略時退回環境變數 SEO_PULSE_GA4_PROPERTY_ID。

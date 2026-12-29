@@ -1,4 +1,12 @@
 """GA4 counts for rows already filtered to the requested hosts."""
+from collections import defaultdict
+
+
+def channel_sessions(rows):
+    counts = defaultdict(int)
+    for row in rows:
+        counts[row["sessionDefaultChannelGroup"]] += row["sessions"]
+    return dict(counts)
 
 
 def organic_sessions(rows, source=None):

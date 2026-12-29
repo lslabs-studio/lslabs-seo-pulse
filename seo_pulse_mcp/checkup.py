@@ -1,9 +1,9 @@
 """Small, source-specific answers to questions asked by a site owner."""
-from collections import defaultdict
 from datetime import date, timedelta
 
 from . import comparison
 from .connectors.fixture import FixtureGSCConnector
+from .ga4_metrics import channel_sessions
 from .messages import tr
 from .render import render_checkup
 from .report import _change, _gsc_totals, read_ga4_report
@@ -27,13 +27,6 @@ METRIC_NOTES = {
                         "Key events per 100 sessions can exceed 100. This metric cannot establish order counts, "
                         "traffic quality or causation."),
 }
-
-
-def _channels(rows):
-    counts = defaultdict(int)
-    for row in rows:
-        counts[row["sessionDefaultChannelGroup"]] += row["sessions"]
-    return counts
 
 
 def _search_checkup(result, gsc, settings, days):
@@ -92,7 +85,7 @@ def _ga4_metrics(result, question, older, newer):
     before = {key: sum(row[column] for row in older) if older else None}
     after = {key: sum(row[column] for row in newer) if newer else None}
     if question == "traffic":
-        old, new = _channels(older), _channels(newer)
+        old, new = channel_sessions(older), channel_sessions(newer)
         paired = sorted(old.keys() & new.keys())
         if result["status"] == "comparable" and paired:
             channel = max(paired, key=lambda name: abs(new[name] - old[name]))

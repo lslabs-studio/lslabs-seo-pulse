@@ -116,6 +116,11 @@ def _control_rows(snapshot):
     return controls if all('page' not in r and 'query' not in r for r in controls) else []
 
 
+def _partial_details(snapshot):
+    snap = snapshot or {}
+    return snap.get('gsc_truncated') or (snap.get('data_quality') or {}).get('gsc_truncated')
+
+
 def _ga4_comparable(current, previous):
     qualities = [(snapshot.get('data_quality') or {}) for snapshot in (current, previous)]
     current_zone, previous_zone = (quality.get('time_zone') for quality in qualities)
@@ -146,6 +151,8 @@ def _site_rules(run, periods, base_site):
 def _detail_rules(run, current, previous, origin):
     rows, old_rows = current.get('gsc', []), previous.get('gsc', [])
     baseline = current.get('baseline')
+    if _partial_details(baseline):
+        baseline = None
     thresholds, benchmarks = run.thresholds, run.benchmarks
     for dimension in ('page', 'query'):
         new, old = aggregate(rows, dimension, origin), aggregate(old_rows, dimension, origin)
@@ -273,8 +280,9 @@ def detect_anomalies(current, previous, rules=None, settings=None):
     periods = _Periods(site, old_site, ga, old_ga, _ga4_comparable(current, previous))
     run = _Evaluation(cfg, mins, thresholds, benchmarks)
     _site_rules(run, periods, base_site)
-    _detail_rules(run, current, previous, origin)
-    _noncanonical_rule(run, current.get('gsc', []), origin)
+    if not _partial_details(current) and not _partial_details(previous):
+        _detail_rules(run, current, previous, origin)
+        _noncanonical_rule(run, current.get('gsc', []), origin)
     _ga4_rules(run, periods)
     _cross_source_rule(run, periods, current)
     _daily_gap_rule(run, site_rows, ga if periods.ga_evaluable else [])

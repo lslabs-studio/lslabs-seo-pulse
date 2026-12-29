@@ -55,6 +55,15 @@ def _movers(rows, old_rows, dimension, origin):
             for key, item in ranked[:TOP_MOVERS]]
 
 
+def read_gsc_report(connector, dates, dimensions, filters=None, max_rows=None):
+    """A request-local bundle for Google, with a fallback for legacy list adapters."""
+    if hasattr(type(connector), "query_with_metadata"):
+        result = connector.query_with_metadata(*dates, dimensions, filters, max_rows=max_rows)
+        return result["rows"], result["metadata"]
+    options = {"filters": filters} if filters else {}
+    return connector.query(*dates, dimensions, **options), {}
+
+
 def read_ga4_report(connector, start, end, settings, production_hosts=None):
     """Read a request-local bundle; never infer clean data from missing metadata."""
     read = getattr(connector, "report_with_metadata", None)
@@ -233,8 +242,8 @@ def build_weekly_report(gsc, ga4, settings, end_date=None, top_n=20, now=None, r
     if sample and end_date is None and now is None:
         end_date = sample["end"]
     end = date.fromisoformat(end_date) if end_date else settings.default_end_date(now)
-    if top_n < 1:
-        raise ValueError("top_n must be >= 1")
+    if not 1 <= top_n <= 100:
+        raise ValueError("top_n must be between 1 and 100")
     current = (end - timedelta(days=6), end)
     previous = (end - timedelta(days=13), end - timedelta(days=7))
     baseline_window = (end - timedelta(days=7 * BASELINE_WEEKS + 6), end - timedelta(days=7))
