@@ -48,6 +48,14 @@ def test_channel_breakdown_needs_only_ga4_comparison(monkeypatch, tmp_path):
     for guide in weekly_guides(tmp_path):
         assert any("ga4_compare_weeks" in line and "sessionDefaultChannelGroup" in line and
                    "data_quality" in line and "sessions" in line for line in guide.splitlines())
+        assert all(key in guide for key in ("truncated", "channels_comparable", "channel_sessions"))
+
+
+def test_report_guides_support_both_languages_without_requiring_a_byline(tmp_path):
+    for guide in weekly_guides(tmp_path):
+        assert "> AI:" in guide and "> 由 AI" in guide
+        assert "說明它由 LS-Labs" not in guide
+        assert "使用繁體中文。" not in guide
 
 
 def test_markdown_guidance_uses_visible_dates(monkeypatch, tmp_path):

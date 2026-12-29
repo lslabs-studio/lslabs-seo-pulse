@@ -133,3 +133,26 @@ def test_invalid_output_preferences_are_explicit(monkeypatch, key):
     monkeypatch.setenv(key, "typo")
     with pytest.raises(ValueError, match=key):
         server.weekly_report("2026-10-11", format="markdown")
+
+
+def test_english_fixture_discloses_ignored_property(english):
+    result = server.weekly_report("2026-10-11", property_id="123456789")
+    assert_english(result["warnings"][0])
+    assert "example.com" in result["warnings"][0]
+
+
+@pytest.mark.anyio
+async def test_english_server_instructions_and_opt_out(monkeypatch, english):
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    monkeypatch.setenv("SEO_PULSE_BRANDING", "off")
+    async with create_connected_server_and_client_session(server.build_mcp()) as client:
+        init = await client.initialize()
+    assert not init.serverInfo.websiteUrl and not init.serverInfo.icons
+    assert_english(init.instructions)
+    assert len(init.instructions) <= 2000
+    assert all(phrase in init.instructions for phrase in (
+        "list_sites", "siteUrl", "list_ga4_properties", "website_checkup", "end_date", "fixture",
+        "data_quality", "weekly_report", "truncated", "channel_sessions", "channels_comparable", "> AI:",
+    ))
+    assert "LS-Labs" not in init.instructions

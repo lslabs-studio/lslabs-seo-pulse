@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seo-pulse-mcp"
-version = "0.5.0"
+version = "0.6.0"
 description = "Read-only website diagnostics using Search Console and Google Analytics"
 readme = "README.md"
 authors = [{name="LS-Labs"}]
@@ -22,7 +22,7 @@ test = [
     "pytest>=8", "ruff==0.17.6", "httpx", "httpx2", "pydantic", "pyjwt[crypto]", "uvicorn",
     "google-auth[requests]",
 ]
-google = ["google-auth[requests]", "google-auth-oauthlib", "google-api-python-client", "google-analytics-data"]
+google = ["google-auth[requests]", "google-auth-httplib2", "google-auth-oauthlib", "google-api-python-client", "google-analytics-data"]
 hosted = [
     "seo-pulse-mcp[google]", "google-cloud-firestore>=2,<3", "httpx", "pydantic", "pyjwt[crypto]", "uvicorn",
 ]

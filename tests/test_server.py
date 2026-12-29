@@ -4,6 +4,7 @@ import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from seo_pulse_mcp import server
+from seo_pulse_mcp.branding import _read_pyproject_version
 
 pytestmark = pytest.mark.anyio
 
@@ -31,4 +32,4 @@ async def test_initialize_reports_package_version_as_server_info():
     async with create_connected_server_and_client_session(server.mcp) as client:
         result = await client.initialize()
     assert result.serverInfo.name == "seo-pulse"
-    assert result.serverInfo.version == metadata.version("seo-pulse-mcp") == "0.5.0"
+    assert result.serverInfo.version == metadata.version("seo-pulse-mcp") == _read_pyproject_version()

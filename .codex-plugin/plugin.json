@@ -1,11 +1,11 @@
 {
   "name": "seo-pulse",
-  "version": "0.5.0",
-  "description": "用自己的 GSC 與 GA4 回答網站搜尋、流量來源或重要動作的變化，也能產生繁中週報。",
+  "version": "0.6.0",
+  "description": "用自己的 GSC 與 GA4 回答網站搜尋、流量來源或重要動作的變化，也能產生繁中或英文週報。",
   "author": {"name": "LS-Labs"},
   "repository": "https://github.com/lslabs-studio/lslabs-seo-pulse",
   "license": "MIT",
-  "keywords": ["seo", "gsc", "ga4", "mcp", "weekly-report", "zh-TW"],
+  "keywords": ["seo", "gsc", "ga4", "mcp", "weekly-report", "zh-TW", "en"],
   "skills": "./skills/",
   "mcpServers": "./.codex-mcp.json",
   "interface": {

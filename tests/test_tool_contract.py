@@ -104,6 +104,7 @@ def test_plugin_manifests_sanity():
 
     for path in MANIFESTS:
         manifest = json.loads(path.read_text(encoding="utf-8"))
+        assert manifest["repository"] == "https://github.com/lslabs-studio/lslabs-seo-pulse"
         for key in ("skills", "mcpServers"):
             if key in manifest:
                 assert (ROOT / manifest[key]).exists(), f"{path.parent.name}: {key}"

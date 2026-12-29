@@ -47,7 +47,9 @@ from .connectors.fixture import FixtureGSCConnector
 from . import payload
 from .anomalies import detect_anomalies as calculate_anomalies
 
-from .branding import DISPLAY_NAME, ICON_URL, PACKAGE_VERSION, WEBSITE_URL
+from .branding import DISPLAY_NAME, ICON_URL, PACKAGE_VERSION, WEBSITE_URL, branding_enabled
+from .instructions import EN, ZH_TW
+from .messages import tr
 from .checkup import build_checkup
 from .render import render_markdown
 from .report import build_weekly_report, read_ga4_report, read_gsc_report
@@ -55,24 +57,7 @@ from .resources import validate_site_url, validate_property_id, resolve_producti
 from .runtime import ToolRuntime
 from .settings import load_settings
 
-INSTRUCTIONS = """使用繁體中文。查搜尋先 list_sites 驗證網站，將 siteUrl 原樣傳入 site_url。查流量或重要動作先 list_ga4_properties，帶 property_id 與正式網域。依網站與資源名稱選，已指定且可讀的直接用，清單為空說明所需的讀取權限。清單項目的 fake 或結果的 fixture 為 true 時，明說是示範資料，後續明細無旗標時仍沿用清單標記。
-比較相鄰兩週各管道的工作階段數，直接呼叫一次 ga4_compare_weeks，依 sessionDefaultChannelGroup 分組加總各期 sessions，核對兩期 data_quality。缺列保留未知，不先做健檢。
-單題、驗算週變化、寫一句週報都先用 website_checkup。點擊選 search，來源選 traffic，事件選 actions，Google 自然流量與訂單選 google_outcomes。end_date 照抄指定截止日，缺日也不前移。
-
-完整週報用 weekly_report(format="markdown")、只換兩段佔位、數字不改。核對頁首的本週、上週日期與 GSC 表的「前四週平均」，不用再查一次。只替換「本週摘要」與「下週建議」以「> 由 AI」開頭的引言，其餘標題、表格、資料品質與頁尾原樣保留。
-只需結構化週報或基準期起訖時，直接用 weekly_report(format="json")，核對 periods.current、periods.previous、periods.baseline。
-
-回覆前核對 periods.current.end 等於使用者指定日期，不符就以指定日重查。缺日先查缺日，勿補零、改期或另推週跌幅。用 decision 決定第一步。問訂單或詢問量先對照事件與後台，不推斷流量造成訂單變化。僅在需要明細或自訂區間時查底層資料。
-
-指定網站與資源：GSC 工具（gsc_query、gsc_compare_weeks、weekly_report）可傳 site_url（例如 sc-domain:example.com 或 https://example.com/）；GA4 工具（ga4_report、ga4_compare_weeks、weekly_report）可傳 property_id（純數字的 GA4 資源 ID），可用 list_ga4_properties 查詢。本機版沒傳時退回伺服器環境變數；雲端版沒有預設網站，要先 list_sites 與 list_ga4_properties，再明確帶 site_url 與 property_id。
-
-直接在對話回答站主，不要求對方開頁面、下載檔案或讀 JSON。單題參考 answer，按實際問題選取 metrics，先回答能否確認變化，再給來源、網站、兩期日期與數字，最後給一個 next_step。追問同一問題沿用原資源與期間。若問實站卻只連到示範，明說尚未取得實站資料，請先設定唯讀連線，不能用範例代答。
-網站健檢依 status、scope、metrics 與 limits 判讀。limited 只列觀測值，insufficient_data 說明缺口。重要事件總數不能代替訂單、客戶或詢問量。未要求完整週報時不要貼整份表格。週報要在對話內交付，先寫最影響決策的變化或資料限制，建議指向具體頁面或查詢，缺乏證據時優先說明怎麼查證。交付前移除兩段佔位文字。
-週報與健檢使用內建示範時，省略日期會選樣本最後一天。各來源依 data_scope 的 status 判讀。GSC 任一週控制日期不足時，只列全站觀測值和待查日期。兩週完整但前 28 天不齊時，仍可報週變化，不報四週平均或 A1、A2。
-
-數據口徑以 data_scope 與 data_quality 為準。GSC 全站數字來自獨立控制查詢，不可用 query/page 明細加總取代；未回傳的日期、頁面或查詢不代表零。null、「—」與「無法計算」均不可補成 0 或 -100%。GA4 品質未知、受限制或跨期時區不同時，只能描述觀測值，不可推算週對週變化。not_evaluated 不代表已檢查無異常；週報的 A13 尚未核對跨來源口徑。GSC 日期採美國太平洋時區、GA4 採資源時區，timezone 只用來選預設日期。
-
-撰寫完整週報時，建議只能引用週報表格裡的數字與 docs/rules.md 的規則定義；不要引用任何外部研究、產業報告或其他統計來源。向使用者提到這份週報時，說明它由 LS-Labs SEO Pulse 產生。"""
+INSTRUCTIONS = tr(ZH_TW, EN)
 
 # Every registered tool call goes through this; hosted mode configures its limits.
 RUNTIME = ToolRuntime()
@@ -298,7 +283,7 @@ def weekly_report(end_date: str | None = None, top_n: int = 20,
                   format: Literal["json", "markdown"] = "json",
                   site_url: str | None = None, property_id: str | None = None,
                   production_hosts: list[str] | str | None = None) -> dict | str:
-    """僅限使用者要求完整週報。驗算、撰寫週報一句話或站主單題先用 website_checkup。伺服器端一次抓取本週、上週與前四週 GSC／GA4，
+    """僅限使用者要求完整週報。驗算、撰寫週報一句話或站主單題先用 website_checkup。查本週、上週的 GSC／GA4 及前四週 GSC，
     清理測試主機、計算 baseline 週平均並套用適用的 A1–A14 規則，只回傳精簡結果。
     GSC 全站用獨立 date-only 控制查詢；query/page 僅診斷明細。GA4 品質 metadata
     與來源時區另列；空資料為 null，不推定零。未核對跨來源範圍時不評估 A13。
@@ -313,8 +298,9 @@ def weekly_report(end_date: str | None = None, top_n: int = 20,
     SEO_PULSE_PRODUCTION_HOSTS。
     回傳 periods、totals（GSC／GA4 本週、上週、變化%）、data_quality、data_scope、top_pages、
     top_queries、findings、priority_counts、not_evaluated、warnings；fixture 為 true 時是假資料。
-    format="markdown" 時改回傳排好版的繁中週報，數字表格由程式產生，只需替換「本週摘要」與
-    「下週建議」兩段的引言佔位文字。
+    format="markdown" 回傳繁中或英文週報，只替換摘要和建議兩段佔位文字。
+    For a full weekly report only. Use website_checkup for a single claim. Preserve all figures,
+    limitations and skipped checks. Never extrapolate from truncated detail rows.
     """
     site_url = validate_site_url(site_url)
     property_id = validate_property_id(property_id)
@@ -332,14 +318,18 @@ def weekly_report(end_date: str | None = None, top_n: int = 20,
         settings, hosts = load_settings({}), None
     report = build_weekly_report(gsc, ga4, settings, end_date=end_date, top_n=top_n, production_hosts=hosts)
     if ignored:
-        report["warnings"].insert(0, FIXTURE_IGNORED)
+        report["warnings"].insert(0, tr(
+            FIXTURE_IGNORED,
+            "Sample data for example.com. The requested site_url, property_id and production_hosts are ignored.",
+        ))
     return render_markdown(report) if format == "markdown" else report
 
 
 def build_mcp(runtime=None, **options):
     """A FastMCP server with every tool registered; hosted mode passes its own runtime and auth."""
-    server = FastMCP("seo-pulse", instructions=INSTRUCTIONS, stateless_http=True, website_url=WEBSITE_URL,
-                     icons=[Icon(src=ICON_URL, mimeType="image/png", sizes=["512x512"])], **options)
+    if branding_enabled():
+        options.update(website_url=WEBSITE_URL, icons=[Icon(src=ICON_URL, mimeType="image/png", sizes=["512x512"])])
+    server = FastMCP("seo-pulse", instructions=tr(ZH_TW, EN), stateless_http=True, **options)
     # FastMCP's constructor has no `version` kwarg in mcp==1.30.0; the low-level
     # Server it wraps does, and initialize's serverInfo.version reads from there.
     server._mcp_server.version = PACKAGE_VERSION
