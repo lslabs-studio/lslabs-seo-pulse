@@ -32,11 +32,11 @@ This guide describes the source checkout (0.6.1, unreleased). The [v0.5.0 source
 Replace the project path below with the absolute path to this checkout. Register **one** server. Restart your client and ask “Using the sample data, did Search clicks drop in the week ending October 11, 2026?”
 
 ```sh
-codex mcp add seo-pulse --env SEO_PULSE_LANGUAGE=en -- uv run --locked --project "/path/to/lslabs-seo-pulse" seo-pulse
+codex mcp add seo-pulse --env SEO_PULSE_LANGUAGE=en --env SEO_PULSE_CONNECTOR=fixture -- uv run --locked --project "/path/to/lslabs-seo-pulse" seo-pulse
 ```
 
 ```sh
-claude mcp add seo-pulse -e SEO_PULSE_LANGUAGE=en -- uv run --locked --project "/path/to/lslabs-seo-pulse" seo-pulse
+claude mcp add seo-pulse --env SEO_PULSE_LANGUAGE=en --env SEO_PULSE_CONNECTOR=fixture -- uv run --locked --project "/path/to/lslabs-seo-pulse" seo-pulse
 ```
 
 <details>
@@ -88,7 +88,11 @@ Tokens are stored under `~/.config/seo-pulse/tokens/` by default. Protect this d
 | Did fewer visits mean fewer orders? | `website_checkup` with `google_outcomes` compares organic sessions and key events. Confirm orders in your store. |
 | What should I investigate? | `weekly_report` returns structured JSON or Markdown. Its [14 rules](docs/rules.md) distinguish missing evidence from a passed check. GA4 impact uses the change in sessions or key events. |
 
-GSC page and query rows can omit traffic. Only the unfiltered date query gives property totals. Missing dates are unknown. A GA4 report with sampling, thresholds, unknown quality or incompatible time zones can describe observations but cannot establish a weekly change.
+The detail tools reject sites and property IDs outside the sample while the fixture connector is active. The comparison tools label their fixture results. Plain row lists have no source label. Keep the `fake` flag from the site and property lists.
+
+GSC page and query rows can omit traffic. Only the unfiltered date query gives property totals. Missing dates are unknown. For `gsc_compare_weeks`, check `gsc_comparable` and pass each period's `data_quality` to `detect_anomalies`. Comparing details can require one extra query to check property dates. A GA4 report with sampling, thresholds, unknown quality or incompatible time zones can describe observations but cannot establish a weekly change.
+
+A missing channel is distinct from a row with zero sessions. Duplicate dimension keys during retrieval make the result incomplete. Pages can change between reads even if no duplicate appears.
 
 Each Google detail query can read up to 50,000 rows locally or 5,000 when hosted, before host filtering. Set `SEO_PULSE_MAX_ROWS` to 1–100,000. Date-only GSC controls reserve at least 56 rows. Pagination stops after eight pages or before starting another page after 20 seconds. The socket or RPC timeout is 10 seconds. A report can make several queries.
 

@@ -63,7 +63,7 @@ python3 -m venv .venv
 **Windows PowerShell**
 
 ```powershell
-py -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 ```
 
@@ -128,6 +128,8 @@ macOS／Linux 的 `command` 改為 `/path/to/seo-pulse/.venv/bin/python`。套�
 
 ## 工具
 
+`gsc_compare_weeks` 在比較診斷明細時會另查全站日期，未截斷時最多多一次 14 天控制查詢。先看 `gsc_comparable` 和兩期的 `gsc_missing_dates`。交給 `detect_anomalies` 時要保留每一期 `data_quality`，不能用 `gsc_comparable=True` 覆蓋已知的缺日。全站日期齊全仍不能推論未回傳的查詢詞為零。
+
 完整週報用 `weekly_report(end_date=None, top_n=20, format="json")`。`format="markdown"` 時依設定回傳繁中或英文 Markdown 週報。標題、期間、關鍵數字、資料品質、依 P0/P1/P2 分組的發現、熱門頁面與查詢都由程式產生，AI 只替換「本週摘要」與「下週建議」兩段的佔位文字，數字不經 AI 轉抄。JSON 模式由伺服器端抓取本週、上週與前四週 baseline，保留來源口徑與 GA4 品質資訊，套用符合資料條件的 A1–A14 後回傳：`periods`、`totals`、`data_scope`、`data_quality`、`top_pages`／`top_queries`、依優先序排序的 `findings`（最多 `top_n` 筆，`findings_total` 為總數）、`priority_counts`、`not_evaluated` 與 `warnings`。
 
 省略 `end_date` 時，內建樣本預設以 2026-10-11 結束。查自己的網站時，則以 `SEO_PULSE_TIMEZONE` 的今天減 `SEO_PULSE_GSC_LAG_DAYS` 天選定日期。這個設定不會轉換來源資料的日界線：GSC 使用美國太平洋時區（`America/Los_Angeles`），GA4 使用各資源的 `time_zone`；兩者另列在 `data_scope`。baseline 是本週之前 28 天（含上週）的點擊／曝光總數除以 4；CTR 以該期間點擊除以曝光計算，平均排名以曝光加權，兩者不取每週或每日比率的算術平均。
@@ -138,7 +140,9 @@ macOS／Linux 的 `command` 改為 `/path/to/seo-pulse/.venv/bin/python`。套�
 
 ### 大站查詢與截斷
 
-Google 明細每次查詢在主機篩選前，本機最多擷取 50,000 列，雲端預設 5,000 列。`SEO_PULSE_MAX_ROWS` 可設 1 至 100,000。GSC 無篩選的 date-only 控制查詢至少保留 56 列額度。單次查詢最多 8 頁，單頁 socket 或 RPC 逾時設定 10 秒，分頁經過 20 秒後不再取下一頁。一份報表可包含多個查詢，總耗時可能更長。
+示範模式下的明細工具會拒絕與 example.com 不符的網站、資源或正式主機。週比較工具標出 `fixture`，舊版純清單請沿用資源清單的 `fake` 標記。GA4 缺少某個管道時，保留未知，只有明確回傳零才寫零。
+
+Google 明細每次查詢在主機篩選前，本機最多擷取 50,000 列，雲端預設 5,000 列。`SEO_PULSE_MAX_ROWS` 可設 1 至 100,000。GSC 無篩選的 date-only 控制查詢至少保留 56 列額度。單次查詢最多 8 頁，單頁 socket 或 RPC 逾時設定 10 秒，分頁經過 20 秒後不再取下一頁。一份報表可包含多個查詢，總耗時可能更長。若擷取時重複讀到相同維度組合，捨棄該頁並標記截斷。即使沒有重複，也不能保證所有分頁都來自同一時間點。
 
 MCP 明細清單最多 200 列，週對週比較每期最多 100 列，欄位太長時會更少。程式會在交給 MCP 前檢查 UTF-8 JSON 資料是否超過 64 KiB，傳輸封裝另計。無法帶品質資訊的清單超限會明確拒絕。可縮小範圍，或改用 `ga4_report(include_metadata=True)`、週比較工具取得有 `truncated`／`data_quality` 的預覽。不可加總截斷明細或用於異常判讀。`ga4_compare_weeks` 的 `channel_sessions` 在限制顯示列數前產生，只有 `channels_comparable=true` 才能比較。
 
@@ -316,7 +320,7 @@ python3 -m venv .venv
 Windows（PowerShell）：
 
 ```powershell
-py -m venv .venv
+python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[test,google]"
 .venv\Scripts\python.exe -m pytest -q
 ```

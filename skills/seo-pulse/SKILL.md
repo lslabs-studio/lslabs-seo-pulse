@@ -66,7 +66,7 @@ description: 站主或行銷人想知道網站流量從哪裡變了、Google 搜
    - 「下週建議」：最多 5 條。每條依序寫頁面或查詢、本週／上週／變化%、可能原因、動作、規則 ID；依週報的 P0、P1、P2 排序，一條只對應一個異常。
    其餘標題、表格、資料品質與頁尾原樣保留，數字一個都不能改。
 
-追查單一頁面或查詢才用 `gsc_query`。單次 GA4 查詢用 `ga4_report(include_metadata=True)` 保留品質資訊。遇到 `truncated=true` 就說明只顯示部分明細，不能加總或用於異常偵測。需要完整明細時縮短期間或加上適用的篩選條件。
+追查單一頁面或查詢才用 `gsc_query`。`gsc_compare_weeks` 的 `gsc_comparable` 為 false 時不報週跌幅。傳入 `detect_anomalies` 時保留每一期的 `data_quality`。單次 GA4 查詢用 `ga4_report(include_metadata=True)` 保留品質資訊。遇到 `truncated=true` 就說明只顯示部分明細，不能加總或用於異常偵測。需要完整明細時縮短期間或加上適用的篩選條件。
 
 ## 寫作規則
 - 數字只能來自版面上的表格。變化欄顯示「無法計算」就照寫，不推算、不補值、不改寫成另一個數。

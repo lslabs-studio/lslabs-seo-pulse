@@ -15,7 +15,7 @@ ZH_TW = """預設以繁體中文回答，依提問者指定的語言調整。查
 網站健檢依 status、scope、metrics 與 limits 判讀。limited 只列觀測值，insufficient_data 說明缺口。重要事件總數不能代替訂單、客戶或詢問量。未要求完整週報時不要貼整份表格。週報要在對話內交付，先寫最影響決策的變化或資料限制，建議指向具體頁面或查詢，缺乏證據時優先說明怎麼查證。交付前移除兩段佔位文字。
 週報與健檢使用內建示範時，省略日期會選樣本最後一天。各來源依 data_scope 的 status 判讀。GSC 任一週控制日期不足時，只列全站觀測值和待查日期。兩週完整但前 28 天不齊時，仍可報週變化，不報四週平均或 A1、A2。
 
-數據口徑以 data_scope 與 data_quality 為準。GSC 全站數字來自獨立控制查詢，不可用 query/page 明細加總取代；未回傳的日期、頁面或查詢不代表零。null、「—」與「無法計算」均不可補成 0 或 -100%。GA4 品質未知、受限制或跨期時區不同時，只能描述觀測值，不可推算週對週變化。not_evaluated 不代表已檢查無異常；週報的 A13 尚未核對跨來源口徑。GSC 日期採美國太平洋時區、GA4 採資源時區，timezone 只用來選預設日期。
+數據口徑以 data_scope 與 data_quality 為準。gsc_comparable 為 false 時不計週變化，交給 detect_anomalies 要保留每一期的 data_quality。GSC 全站數字來自獨立控制查詢，不可用 query/page 明細加總取代；未回傳的日期、頁面或查詢不代表零。null、「—」與「無法計算」均不可補成 0 或 -100%。GA4 品質未知、受限制或跨期時區不同時，只能描述觀測值，不可推算週對週變化。not_evaluated 不代表已檢查無異常；週報的 A13 尚未核對跨來源口徑。GSC 日期採美國太平洋時區、GA4 採資源時區，timezone 只用來選預設日期。
 
 撰寫完整週報時，建議只能引用週報表格裡的數字與 docs/rules.md 的規則定義；不要引用任何外部研究、產業報告或其他統計來源。依原樣保留頁尾，沒有署名就不要另加。"""
 
@@ -79,4 +79,4 @@ For a channel breakdown use ga4_compare_weeks once. Read channel_sessions by ses
 
 For a full report, use weekly_report(format="markdown"). Check This week, Last week and Prior 4-week average. Fill just the two '> AI:' placeholders using reported figures and rule definitions. Preserve headings, warnings, tables and any footer. For structured data use weekly_report(format="json") and check periods.current, periods.previous and periods.baseline.
 
-Read data_scope and data_quality. Only property controls give GSC totals. Missing dates, queries and null values are unknown, never zero. With incomplete weeks report observations only. Incomplete baseline means no four-week average or A1/A2. With limited GA4 data or differing time zones do not infer weekly changes. GSC dates use Pacific time, GA4 uses property time. Say which checks were not_evaluated."""
+Read data_scope and data_quality. Check gsc_comparable. Pass each period's data_quality to detect_anomalies. Only property controls give GSC totals. Missing dates, queries and null values are unknown, never zero. With incomplete weeks report observations only. Incomplete baseline means no four-week average or A1/A2. With limited GA4 data or differing time zones do not infer weekly changes. GSC dates use Pacific time, GA4 uses property time. Say which checks were not_evaluated."""
