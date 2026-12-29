@@ -320,3 +320,25 @@ def test_explicit_caller_verification_allows_ga4_comparison_without_metadata():
     now = {'ga4': [ga(20)], 'ga4_evaluable': True}
     old = {'ga4': [ga(100)], 'ga4_evaluable': True}
     assert 'A10' in {f['rule'] for f in detect_anomalies(now, old)}
+
+
+@pytest.mark.parametrize('controls', [False, True])
+@pytest.mark.parametrize('comparable', [False, True])
+def test_ga4_scores_use_their_own_filtered_metric_without_gsc(controls, comparable):
+    import math
+
+    def analytics(sessions, events, ai, clicks):
+        referral = {**ga(ai, 0, source='chatgpt.com'), 'sessionDefaultChannelGroup': 'Referral'}
+        noise = {**ga(clicks, clicks), 'hostName': 'localhost'}
+        period = snapshot(a=[ga(sessions, events), referral, noise])
+        if controls:
+            period['gsc_site'] = [control(clicks)]
+        return period
+
+    now, old = analytics(20, 1, 10, 800), analytics(100, 10.5, 2, 100)
+    now['gsc_comparable'] = comparable
+    findings = {f['rule']: f for f in detect_anomalies(now, old)}
+    for rule, delta, weight in [('A10', 80, 3), ('A11', 9.5, 3), ('A12', 8, .5)]:
+        item = findings[rule]
+        assert item['traffic_impact'] == delta
+        assert item['score'] == pytest.approx(weight * (1 + math.log10(1 + delta)) * item['confidence'])

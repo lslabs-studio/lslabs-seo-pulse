@@ -53,6 +53,17 @@ class _Evidence:
     scope: str | None = None
     note: str | None = None
     observation: bool = False
+    metric_delta: float | None = None
+
+    def impact(self):
+        if self.metric_delta is not None:
+            return self.metric_delta
+        if not self.new_stats or not self.old_stats:
+            return None
+        # GSC uses clicks, or impressions / 10 when neither period has clicks.
+        metric = 'clicks' if self.new_stats.get('clicks') or self.old_stats.get('clicks') else 'impressions'
+        delta = abs(self.new_stats.get(metric, 0) - self.old_stats.get(metric, 0))
+        return delta if metric == 'clicks' else delta / 10
 
 
 @dataclass
@@ -81,19 +92,14 @@ class _Evaluation:
         if volume < mins[rule]:
             return
         comparable = now is not None and old is not None and not evidence.observation
-        impact_known = comparable and bool(evidence.new_stats) and bool(evidence.old_stats)
-        new_stats, old_stats = evidence.new_stats or {}, evidence.old_stats or {}
-        # Click difference; if neither period has clicks, use impressions / 10.
-        delta = abs(new_stats.get('clicks', 0) - old_stats.get('clicks', 0)) if impact_known else 0
-        if impact_known and not (new_stats.get('clicks', 0) or old_stats.get('clicks', 0)):
-            delta = abs(new_stats.get('impressions', 0) - old_stats.get('impressions', 0)) / 10
+        delta = evidence.impact() if comparable else None
         minimum = mins[rule]
         confidence = 1.0 if volume >= minimum * 3 else .8 if volume >= minimum * 1.5 else .6
         weight = {'high': 3, 'medium': 2, 'low': 1, 'info': .5}[severity[rule]]
         findings.append(dict(rule=rule, entity=entity, severity=severity[rule], current=now,
                              previous=old, change_pct=(now / old - 1) * 100 if comparable and old else None,
-                             traffic_impact=delta, confidence=confidence,
-                             score=weight * (math.log10(1 + delta) + 1) * confidence if impact_known else 0,
+                             traffic_impact=delta if delta is not None else 0, confidence=confidence,
+                             score=weight * (math.log10(1 + delta) + 1) * confidence if delta is not None else 0,
                              scope=evidence.scope or ('returned_details' if rule in ('A3','A4','A5','A6','A7','A8','A9')
                                                       else 'property_control' if rule in ('A1','A2') else 'filtered_ga4'),
                              possible_cause=tr('需人工確認內容、搜尋需求或追蹤設定',
@@ -196,7 +202,8 @@ def _ga4_rules(run, periods):
             continue
         n, o = count(ga), count(old_ga)
         trigger = _drop(n, o, thresholds[rule]) if rule != 'A12' else (o == 0 and n > 0 or o > 0 and abs(n-o) + 1e-12 >= o * thresholds[rule])
-        if trigger: run.emit(rule, 'site', _Evidence(n, o, max(n,o) if rule == 'A12' else o, periods.site, periods.old_site))
+        if trigger:
+            run.emit(rule, 'site', _Evidence(n, o, max(n, o) if rule == 'A12' else o, metric_delta=abs(n - o)))
 
 
 def _cross_source_rule(run, periods, current):
@@ -260,7 +267,7 @@ def detect_anomalies(current, previous, rules=None, settings=None):
     site = aggregate(site_rows).get('site', {})
     old_site = aggregate(old_site_rows).get('site', {})
     if current.get('gsc_comparable') is False:
-        # Keep raw dates for A14, but don't use partial totals for A1/A2 or GA4 ranking.
+        # Keep raw dates for A14, but don't use partial GSC totals for A1/A2/A13.
         site, old_site = {}, {}
     base_site = aggregate(_control_rows(baseline)).get('site', {})
     periods = _Periods(site, old_site, ga, old_ga, _ga4_comparable(current, previous))
