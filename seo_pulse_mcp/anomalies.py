@@ -52,7 +52,6 @@ class _Evidence:
     old_stats: dict | None = None
     scope: str | None = None
     note: str | None = None
-    observation: bool = False
     metric_delta: float | None = None
 
     def impact(self):
@@ -91,7 +90,7 @@ class _Evaluation:
         now, old, volume = evidence.now, evidence.old, evidence.volume
         if volume < mins[rule]:
             return
-        comparable = now is not None and old is not None and not evidence.observation
+        comparable = now is not None and old is not None
         delta = evidence.impact() if comparable else None
         minimum = mins[rule]
         confidence = 1.0 if volume >= minimum * 3 else .8 if volume >= minimum * 1.5 else .6
@@ -212,6 +211,8 @@ def _ga4_rules(run, periods):
         if not periods.ga_evaluable or not ga or not old_ga:
             continue
         n, o = count(ga), count(old_ga)
+        if n is None or o is None:
+            continue
         trigger = _drop(n, o, thresholds[rule]) if rule != 'A12' else (o == 0 and n > 0 or o > 0 and abs(n-o) + 1e-12 >= o * thresholds[rule])
         if trigger:
             run.emit(rule, 'site', _Evidence(n, o, max(n, o) if rule == 'A12' else o, metric_delta=abs(n - o)))
@@ -221,7 +222,7 @@ def _cross_source_rule(run, periods, current):
     site, old_site, ga = periods.site, periods.old_site, periods.ga
     mins, thresholds = run.mins, run.thresholds
     clicks, sessions = site.get('clicks', 0), organic_sessions(ga, source='google')
-    if (periods.ga_evaluable and ga and site and old_site and current.get('cross_source_comparable') is True
+    if (periods.ga_evaluable and sessions is not None and site and old_site and current.get('cross_source_comparable') is True
             and clicks >= mins['A13'] and sessions >= mins['A13'] and abs(clicks-sessions) > clicks * thresholds['A13']):
         run.emit('A13', 'Google organic vs GSC', _Evidence(
             sessions, clicks, min(clicks,sessions), site, old_site,
@@ -240,13 +241,16 @@ def _daily_gap_rule(run, site_rows, ga_rows):
                 daily[day] = daily.get(day, 0) + row.get(metric, 0)
         for day in sorted(daily):
             middle = day + timedelta(days=1)
-            if daily[day] > 0 and daily.get(day + timedelta(days=2), 0) > 0 and daily.get(middle, 0) == 0:
+            following = middle + timedelta(days=1)
+            if daily[day] > 0 and daily.get(following, 0) > 0 and daily.get(middle, 0) == 0:
+                label = tr('曝光', 'impressions') if source == 'gsc' else tr('工作階段', 'sessions')
                 run.emit('A14', f'{source}:{middle}', _Evidence(
-                    daily.get(middle), daily[day], 0,
-                    scope='property_control' if source == 'gsc' else 'filtered_ga4', observation=True,
-                    note=tr('此日無回傳或為零，前後日有觀測；不能據此判定資料缺漏或追蹤故障。',
-                            'The days on either side have data. A missing row or zero on this date alone '
-                            'cannot confirm data loss or a tracking failure.')))
+                    daily.get(middle), None, 0,
+                    scope='property_control' if source == 'gsc' else 'filtered_ga4',
+                    note=tr(f'{day} 和 {following} 的{label}分別為 {daily[day]:,} 和 {daily[following]:,}。'
+                            '中間一天未回傳或為零，無法判定資料缺漏或追蹤故障。',
+                            f'There were {daily[day]:,} {label} on {day} and {daily[following]:,} on {following}. '
+                            'A missing row or zero between them cannot confirm data loss or a tracking failure.')))
 
 
 def _ranked(findings, quality):
