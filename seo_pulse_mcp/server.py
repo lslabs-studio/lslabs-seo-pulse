@@ -4,52 +4,21 @@ import os
 import sys
 from datetime import date, timedelta
 from typing import Literal
-try:
-    from mcp.server.fastmcp import FastMCP
-    from mcp.server.auth.middleware.auth_context import get_access_token
-    from mcp.types import Icon, ToolAnnotations
-    from mcp.server.transport_security import TransportSecuritySettings
-except ImportError:
-    # Keep tool functions usable offline; no substitute MCP protocol is invented.
-    class ToolAnnotations:
-        def __init__(self, **_kwargs):
-            pass
 
-    class TransportSecuritySettings:
-        def __init__(self, **_kwargs):
-            pass
+from mcp.server.fastmcp import FastMCP
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.types import Icon, ToolAnnotations
+from mcp.server.transport_security import TransportSecuritySettings
 
-    class Icon:
-        def __init__(self, **_kwargs):
-            pass
-
-    def get_access_token():
-        return None
-
-    class _StubMCPServer:
-        def __init__(self):
-            self.version = None
-
-    class FastMCP:
-        def __init__(self, name, instructions=None, **_kwargs):
-            self.name = name
-            self.instructions = instructions
-            self._mcp_server = _StubMCPServer()
-
-        def tool(self, *_args, **_kwargs):
-            return lambda function: function
-
-        def run(self, **_kwargs):
-            raise RuntimeError("Install the official mcp SDK to run stdio: pip install 'mcp>=1,<2'")
 from .caller import Caller, current_caller
-from .connectors import get_connectors
+from .connectors import get_connectors, google_adapter
 from .connectors.fixture import FixtureGSCConnector
 from . import payload
 from .anomalies import detect_anomalies as calculate_anomalies
 
 from .branding import DISPLAY_NAME, ICON_URL, PACKAGE_VERSION, WEBSITE_URL, branding_enabled
-from .instructions import EN, ZH_TW
-from .messages import tr
+from .instructions import EN, EN_TOOLS, ZH_TW
+from .messages import language, tr
 from .checkup import build_checkup
 from .render import render_markdown
 from .report import build_weekly_report, read_ga4_report, read_gsc_report
@@ -63,9 +32,9 @@ INSTRUCTIONS = tr(ZH_TW, EN)
 RUNTIME = ToolRuntime()
 
 
-def _annotations(title):
+def _annotations(title, name):
     return ToolAnnotations(title=title, readOnlyHint=True, destructiveHint=False,
-                            idempotentHint=True, openWorldHint=False)
+                            idempotentHint=True, openWorldHint=name != "detect_anomalies")
 
 
 def _description(function):
@@ -325,20 +294,22 @@ def weekly_report(end_date: str | None = None, top_n: int = 20,
     return render_markdown(report) if format == "markdown" else report
 
 
-def build_mcp(runtime=None, **options):
+def build_mcp(runtime=None, *, tool_language=None, **options):
     """A FastMCP server with every tool registered; hosted mode passes its own runtime and auth."""
     if branding_enabled():
         options.update(website_url=WEBSITE_URL, icons=[Icon(src=ICON_URL, mimeType="image/png", sizes=["512x512"])])
-    server = FastMCP("seo-pulse", instructions=tr(ZH_TW, EN), stateless_http=True, **options)
+    english = (tool_language or language()) == "en"
+    server = FastMCP("seo-pulse", instructions=EN if english else ZH_TW, stateless_http=True, **options)
     # FastMCP's constructor has no `version` kwarg in mcp==1.30.0; the low-level
     # Server it wraps does, and initialize's serverInfo.version reads from there.
     server._mcp_server.version = PACKAGE_VERSION
-    for function, title in _TOOLS:
-        server.tool(name=function.__name__, title=title, annotations=_annotations(title),
-                    description=_description(function))(_offloaded(function, runtime))
-    if hasattr(server, "custom_route"):  # The offline tool-function stub has no HTTP transport.
-        from .demo import demo_download
-        server.custom_route("/demo/report.json", methods=["GET"])(demo_download)
+    for function, default_title in _TOOLS:
+        name = function.__name__
+        title, description = EN_TOOLS[name] if english else (default_title, _description(function))
+        server.tool(name=name, title=title, annotations=_annotations(title, name),
+                    description=description)(_offloaded(function, runtime))
+    from .demo import demo_download
+    server.custom_route("/demo/report.json", methods=["GET"])(demo_download)
     return server
 
 
@@ -414,25 +385,41 @@ def serve(transport, host="127.0.0.1", port=8000, allow_unauthenticated_remote=F
 
 def _build_parser():
     import argparse
-    parser = argparse.ArgumentParser(description=DISPLAY_NAME)
-    parser.add_argument("command", nargs="?", choices=["serve", "auth", "keygen"],
-                        help="serve：啟動 MCP 伺服器（預設行為）；auth：互動式 Google 唯讀授權；"
-                             "keygen：產生雲端模式 SEO_PULSE_TOKEN_KEYS 用的金鑰")
+    parser = argparse.ArgumentParser(description=DISPLAY_NAME if branding_enabled() else "SEO Pulse")
+    parser.add_argument("--version", action="version", version=f"seo-pulse {PACKAGE_VERSION}")
+    parser.add_argument("command", nargs="?", choices=["serve", "sample", "auth", "keygen"],
+                        help=tr("serve 啟動 MCP（預設），sample 離線試讀，auth 授權 Google，keygen 產生雲端金鑰",
+                                "serve starts MCP (default), sample runs offline, auth requests read-only Google access, "
+                                "keygen generates a hosted token key"))
+    parser.add_argument("--language", choices=["en", "zh-TW"],
+                        help=tr("離線試讀的語言，伺服器請設定 SEO_PULSE_LANGUAGE",
+                                "Sample language. Set SEO_PULSE_LANGUAGE for the server."))
     parser.add_argument("--transport", choices=["stdio", "http"], default=None,
-                        help="傳輸方式；預設 stdio，也可用 SEO_PULSE_TRANSPORT 設定")
-    parser.add_argument("--host", default=None, help="HTTP 模式綁定位址；預設 127.0.0.1")
-    parser.add_argument("--port", type=int, default=None, help="HTTP 模式埠號；預設 8000")
+                        help=tr("傳輸方式，預設 stdio", "Transport, defaults to stdio"))
+    parser.add_argument("--host", default=None, help=tr("HTTP 綁定位址，預設 127.0.0.1", "HTTP bind address, defaults to 127.0.0.1"))
+    parser.add_argument("--port", type=int, default=None, help=tr("HTTP 埠號，預設 8000", "HTTP port, defaults to 8000"))
     parser.add_argument("--allow-unauthenticated-remote", action="store_true",
-                        help="允許本機 HTTP 模式綁定非本機位址（無認證，僅供臨時測試）")
+                        help=tr("允許 HTTP 綁定非本機位址（無認證，僅供臨時測試）",
+                                "Allow unauthenticated HTTP on a non-loopback address for temporary testing"))
     return parser
 
 
 def main(argv=None):
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "sample":
+        from .demo import sample_answers
+        sys.stdout.write("\n\n".join(sample_answers(args.language)) + "\n")
+        return
+    if args.language:
+        parser.error("--language is for sample only. Set SEO_PULSE_LANGUAGE for the server.")
     if args.command == "auth":
-        from .connectors.google import authenticate
-        authenticate()
-        sys.stdout.write("Google 唯讀授權已完成。\n")
+        try:
+            google = google_adapter()
+        except RuntimeError as exc:
+            parser.error(str(exc))
+        google.authenticate()
+        sys.stdout.write(tr("Google 唯讀授權已完成。\n", "Read-only Google access approved.\n"))
         return
     if args.command == "keygen":
         from cryptography.fernet import Fernet

@@ -148,6 +148,13 @@ async def test_english_server_instructions_and_opt_out(monkeypatch, english):
     monkeypatch.setenv("SEO_PULSE_BRANDING", "off")
     async with create_connected_server_and_client_session(server.build_mcp()) as client:
         init = await client.initialize()
+        tools = (await client.list_tools()).tools
+    assert len(tools) == 9
+    for tool in tools:
+        assert tool.title and tool.description
+        assert_english(tool.title + tool.description)
+        assert tool.annotations.title == tool.title
+        assert tool.annotations.openWorldHint == (tool.name != "detect_anomalies")
     assert not init.serverInfo.websiteUrl and not init.serverInfo.icons
     assert_english(init.instructions)
     assert len(init.instructions) <= 2000

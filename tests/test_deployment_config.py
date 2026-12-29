@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import pytest
 from pathlib import Path
 from cryptography.fernet import Fernet
 
@@ -50,3 +51,14 @@ def test_empty_template_is_not_deployable():
     result = subprocess.run([sys.executable, str(SCRIPT), '--env-file', str(SCRIPT.parents[1] / 'hosting.example.env')], capture_output=True, text=True)
     assert result.returncode == 1
     assert 'SEO_PULSE_TOKEN_KEYS' in result.stdout
+
+
+@pytest.mark.parametrize("key", ["SEO_PULSE_LANGUAGE", "SEO_PULSE_BRANDING", "SEO_PULSE_MAX_ROWS"])
+def test_check_validates_explicit_report_settings_without_using_the_shell_env(tmp_path, key):
+    config = tmp_path / "settings.env"
+    settings = complete() | {key: "invalid-value"}
+    config.write_text("\n".join(f"{k}={v}" for k, v in settings.items()), encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "--env-file", str(config)], cwd=tmp_path,
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "invalid-value" not in result.stdout + result.stderr

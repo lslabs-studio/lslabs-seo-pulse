@@ -56,7 +56,7 @@ def validate(env):
     except Exception:
         # Catch everything: any exception message here can contain input values (secrets),
         # and an uncaught one would print them in a traceback. Never echo them.
-        errors.append('hosted config invalid: check HTTPS origin, required fields, invitation policy, HMAC/namespace, Fernet keys and numeric limits')
+        errors.append('hosted config invalid: check HTTPS origin, required fields, invitation policy, HMAC/namespace, Fernet keys, numeric limits, output language and branding')
     return errors
 
 def main():

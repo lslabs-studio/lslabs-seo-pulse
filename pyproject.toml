@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seo-pulse-mcp"
-version = "0.6.0"
+version = "0.6.1"
 description = "Read-only website diagnostics using Search Console and Google Analytics"
 readme = "README.md"
 authors = [{name="LS-Labs"}]

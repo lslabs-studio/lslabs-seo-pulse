@@ -11,8 +11,9 @@ WEBSITE_URL = "https://lslabs.tw/seo-pulse/"
 ICON_URL = "https://lslabs.tw/brand/logos/ls-labs/ls-labs-app-icon-512.png"
 
 
-def branding_enabled() -> bool:
-    value = os.environ.get("SEO_PULSE_BRANDING", "on").strip().lower()
+def branding_enabled(env=None) -> bool:
+    env = os.environ if env is None else env
+    value = env.get("SEO_PULSE_BRANDING", "on").strip().lower()
     if value not in {"on", "off"}:
         raise ValueError("SEO_PULSE_BRANDING must be on or off")
     return value == "on"
@@ -31,7 +32,7 @@ def footer(edition="local"):
 
 
 _DISTRIBUTION_NAME = "seo-pulse-mcp"
-_FALLBACK_VERSION = "0.6.0"
+_FALLBACK_VERSION = "0.6.1"
 
 
 def _read_pyproject_version():

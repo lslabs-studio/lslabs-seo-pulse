@@ -19,6 +19,58 @@ ZH_TW = """預設以繁體中文回答，依提問者指定的語言調整。查
 
 撰寫完整週報時，建議只能引用週報表格裡的數字與 docs/rules.md 的規則定義；不要引用任何外部研究、產業報告或其他統計來源。依原樣保留頁尾，沒有署名就不要另加。"""
 
+EN_TOOLS = {
+    "list_sites": (
+        "List Search Console sites",
+        "Find a readable property. Use siteUrl as site_url. A fake result identifies sample data.",
+    ),
+    "list_ga4_properties": (
+        "List GA4 properties",
+        "Find a readable Analytics property and its numeric property_id. A fake result identifies sample data.",
+    ),
+    "website_checkup": (
+        "Check a website change and find the next step",
+        "Start here for a question or a single weekly claim. Use search for clicks, traffic for sessions, "
+        "actions for key events and google_outcomes for organic sessions and key events. Use site_url for Search, "
+        "or property_id with site_url or production_hosts for GA4. Compare adjacent 7 or 28 day periods. "
+        "Preserve the requested inclusive end_date, check periods.current.end, then read decision, answer and next_step.",
+    ),
+    "weekly_report": (
+        "Prepare a weekly report",
+        "Use for a full report. Compare Search and Analytics over consecutive weeks with a four-week Search baseline. "
+        "Supply site_url and property_id. end_date is inclusive. Use format=markdown for a draft or json for data. "
+        "top_n limits findings to 1–100. Check data_quality and not_evaluated before drawing conclusions.",
+    ),
+    "gsc_query": (
+        "Read Search Console details",
+        "Drill down with date, query or page dimensions, exact filters and inclusive ISO dates in Pacific time. "
+        "Only unfiltered date rows give property totals. Missing rows are unknown. Narrow oversized requests "
+        "to at most 200 rows or use gsc_compare_weeks for a marked preview.",
+    ),
+    "ga4_report": (
+        "Read GA4 details",
+        "Use inclusive ISO dates in the property time zone and a numeric property_id with production_hosts "
+        "or site_url. Set include_metadata=true for data_quality and a marked preview of at most 200 rows. "
+        "Never sum truncated results. Oversized plain lists fail.",
+    ),
+    "gsc_compare_weeks": (
+        "Compare Search Console details by week",
+        "Compare weekly query and page rows for site_url. For totals use only unfiltered date rows. "
+        "Check data_quality and truncated. Each preview shows at most 100 rows. Start with website_checkup for clicks.",
+    ),
+    "ga4_compare_weeks": (
+        "Compare GA4 traffic channels by week",
+        "Use property_id with production_hosts or site_url. Check data_quality and compare channel_sessions only "
+        "when channels_comparable is true. Never sum the previews of up to 100 rows per period.",
+    ),
+    "detect_anomalies": (
+        "Check supplied snapshots for anomalies",
+        "Run applicable rules A1–A14 on current and previous snapshots with data_quality. Supply gsc_site controls "
+        "and the four-week baseline for site rules. Never pass truncated previews. A13 requires "
+        "cross_source_comparable=true after checking scope and time zones.",
+    ),
+}
+
 EN = """Answer in English unless the user requests another language. For Search, use list_sites and copy siteUrl to site_url. For Analytics, use list_ga4_properties and copy property_id with production hosts. Hosted calls need explicit resources. Preserve fake or fixture markers and clearly label sample data, even in follow-ups. Never use it to answer about a live site.
 
 Start with website_checkup for a single question or checking a claim. Choose search for clicks, traffic for sessions, actions for key events or google_outcomes for Google organic sessions and key events. Verify periods.current.end matches the requested end_date. Do not move the date to fill gaps. Give the source, site, periods, observations, limits and next_step. Key events do not prove sales or causation.

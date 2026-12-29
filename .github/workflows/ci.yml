@@ -45,6 +45,9 @@ jobs:
       - run: uv run --no-sync python scripts/generate_tool_contract.py --check
       - run: uv run --no-sync python -m pytest -q
       - run: uv run --no-sync python -m scripts.benchmark_tools --repeats 5 --verify
+      - name: Exercise both plugin launches from an unrelated directory
+        if: matrix.profile == 'full'
+        run: uv run --no-sync python scripts/smoke_stdio_client.py
       - name: Test the wheel without extras or source-tree imports
         shell: bash
         run: |

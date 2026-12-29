@@ -6,23 +6,19 @@
 
 SEO Pulse 是開源、可自建的唯讀 MCP 伺服器。它向 AI 提供 Google Search Console（GSC）和 Google Analytics 4（GA4）工具、[14 條判讀規則](docs/rules.md)與回覆指引。安裝 MCP 即可使用，不必另裝 Skill 或開啟網站。資料查詢與計算在伺服器完成，AI 負責按問題整理答案。
 
-## 一行安裝
+## 在終端機試讀兩次健檢
 
-先安裝 [uv](https://docs.astral.sh/uv/getting-started/installation/)，依用戶端選一行執行。首次啟動由 `uvx` 下載 v0.5.0 和相依套件，預設使用 `example.com` 合成資料，免登入 Google。重新啟動用戶端後即可試問下方的問題。
-
-**Codex CLI**
+以下適用於這份原始碼（0.6.1，尚未發布）。安裝 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在專案根目錄執行。第一次使用會下載相依套件。試讀只用內建的合成資料，不需 Google 帳號、模型或外掛。
 
 ```sh
-codex mcp add seo-pulse -- uvx --from https://github.com/lslabs-studio/lslabs-seo-pulse/archive/v0.5.0.zip seo-pulse
+uv run --locked seo-pulse sample --language zh-TW
 ```
 
-**Claude Code**
+先看 10 月 11 日結束的完整兩週，再看截止日往後移一天的結果。前者能確認降幅，後者缺一天資料，只列觀測值。
 
-```sh
-claude mcp add seo-pulse -- uvx --from https://github.com/lslabs-studio/lslabs-seo-pulse/archive/v0.5.0.zip seo-pulse
-```
+[連接 AI 用戶端](#連接原始碼版本) · [連接自己的網站](#使用自己的網站) · [手動安裝](#從原始碼安裝)
 
-[Claude Desktop 設定](README.md#install-in-one-line) · [連接自己的網站](#使用自己的網站) · [從原始碼安裝](#從原始碼安裝)
+[舊版 v0.5.0 原始碼](https://github.com/lslabs-studio/lslabs-seo-pulse/archive/v0.5.0.zip)未包含本版試讀指令、GA4 計分修正、英文輸出與擷取上限。GitHub 舊版安裝指令仍會取得該版本。
 
 ![兩週資料完整時，搜尋點擊從 70 降至 28。截止日延後一天，因缺一天資料而暫緩比較。](docs/checkup.gif)
 
@@ -40,7 +36,7 @@ claude mcp add seo-pulse -- uvx --from https://github.com/lslabs-studio/lslabs-s
 
 也可以直接問「哪個管道的造訪次數變動最大？」、「重要事件變少，能判斷訂單也變少嗎？」或「請給我截至 10 月 11 日的繁中週報，列出下週最該查的事」。範例數字來自內建合成資料，實際措辭由 AI 決定。
 
-## 0.5.0 如何決定先查哪裡
+## 如何決定先查哪裡
 
 AI 收到站主的單一問題時，優先呼叫 `website_checkup`，把使用者指定的最後一天原樣傳入 `end_date`。例如「這週可以報點擊下降嗎？」只需查 `search`。就算提問提到週報，只想拿到一句話也走這個流程。
 
@@ -55,7 +51,7 @@ AI 收到站主的單一問題時，優先呼叫 `website_checkup`，把使用�
 
 ## 從原始碼安裝
 
-若要開發、重跑案例或依下方步驟授權自己的網站，先下載[原始碼](https://github.com/lslabs-studio/lslabs-seo-pulse/archive/v0.5.0.zip)並解壓縮。使用 Python 3.10 以上版本，在專案根目錄執行。首次安裝需下載相依套件。預設使用 example.com 示範資料，不需要 Google 帳號。要查真實成效，請完成[網站授權](#使用自己的網站)。
+使用 Python 3.10 以上版本。在這份原始碼根目錄執行 `uv sync --locked`，或依作業系統使用以下 pip 指令。預設使用 example.com 合成資料。要查實站，請完成[網站授權](#使用自己的網站)。
 
 **macOS / Linux**
 
@@ -73,7 +69,9 @@ py -m venv .venv
 
 ## 連接原始碼版本
 
-讓 Claude Code、Codex、Cursor 或 Claude Desktop 以 stdio 啟動專案虛擬環境的 Python，參數為 `-m seo_pulse_mcp.server`。預設使用 `SEO_PULSE_CONNECTOR=fixture`，只讀取內建的 `example.com` 合成資料。SEO Pulse 本身不呼叫模型 API。
+讓 Claude Code、Codex、Cursor 或 Claude Desktop 以 stdio 啟動專案虛擬環境，預設 `SEO_PULSE_CONNECTOR=fixture`，只讀取合成資料。SEO Pulse 本身不呼叫模型 API。也可直接改用[以 uv 啟動的設定](README.md#connect-an-ai-client)。
+
+`SEO_PULSE_LANGUAGE` 可選 `zh-TW`（預設）或 `en`。工具指引、標題、描述與產生的健檢和週報依此切換，原始查詢詞保留原文。`SEO_PULSE_BRANDING=off` 會移除週報頁尾的署名連結、MCP 伺服器資訊中的網站與圖示。預設 `on`。這項設定不改變雲端登入頁或首頁導向。
 
 連線後，直接在 AI 對話中試用上面的問題。要查自己的網站請完成[唯讀授權](#使用自己的網站)。
 
@@ -83,10 +81,10 @@ py -m venv .venv
 
 ```bash
 # Codex CLI
-codex mcp add seo-pulse --env SEO_PULSE_CONNECTOR=fixture -- "/path/to/seo-pulse/.venv/bin/python" -m seo_pulse_mcp.server
+codex mcp add seo-pulse --env SEO_PULSE_CONNECTOR=fixture -- "/path/to/seo-pulse/.venv/bin/python" -I -m seo_pulse_mcp.server
 
 # Claude Code
-claude mcp add seo-pulse -e SEO_PULSE_CONNECTOR=fixture -- "/path/to/seo-pulse/.venv/bin/python" -m seo_pulse_mcp.server
+claude mcp add seo-pulse -e SEO_PULSE_CONNECTOR=fixture -- "/path/to/seo-pulse/.venv/bin/python" -I -m seo_pulse_mcp.server
 ```
 
 ### Claude Desktop
@@ -98,7 +96,7 @@ claude mcp add seo-pulse -e SEO_PULSE_CONNECTOR=fixture -- "/path/to/seo-pulse/.
   "mcpServers": {
     "seo-pulse": {
       "command": "C:\\path\\to\\seo-pulse\\.venv\\Scripts\\python.exe",
-      "args": ["-m", "seo_pulse_mcp.server"],
+      "args": ["-I", "-m", "seo_pulse_mcp.server"],
       "env": {
         "SEO_PULSE_CONNECTOR": "fixture",
         "SEO_PULSE_PRODUCTION_HOSTS": "example.com",
@@ -130,13 +128,19 @@ macOS／Linux 的 `command` 改為 `/path/to/seo-pulse/.venv/bin/python`。套�
 
 ## 工具
 
-完整週報用 `weekly_report(end_date=None, top_n=20, format="json")`。`format="markdown"` 時回傳排好版的繁中週報：標題、期間、關鍵數字、資料品質、依 P0/P1/P2 分組的發現、熱門頁面與查詢都由程式產生，AI 只替換「本週摘要」與「下週建議」兩段的佔位文字，數字不經 AI 轉抄。JSON 模式由伺服器端抓取本週、上週與前四週 baseline，保留來源口徑與 GA4 品質資訊，套用符合資料條件的 A1–A14 後回傳：`periods`、`totals`、`data_scope`、`data_quality`、`top_pages`／`top_queries`、依優先序排序的 `findings`（最多 `top_n` 筆，`findings_total` 為總數）、`priority_counts`、`not_evaluated` 與 `warnings`。
+完整週報用 `weekly_report(end_date=None, top_n=20, format="json")`。`format="markdown"` 時依設定回傳繁中或英文 Markdown 週報。標題、期間、關鍵數字、資料品質、依 P0/P1/P2 分組的發現、熱門頁面與查詢都由程式產生，AI 只替換「本週摘要」與「下週建議」兩段的佔位文字，數字不經 AI 轉抄。JSON 模式由伺服器端抓取本週、上週與前四週 baseline，保留來源口徑與 GA4 品質資訊，套用符合資料條件的 A1–A14 後回傳：`periods`、`totals`、`data_scope`、`data_quality`、`top_pages`／`top_queries`、依優先序排序的 `findings`（最多 `top_n` 筆，`findings_total` 為總數）、`priority_counts`、`not_evaluated` 與 `warnings`。
 
 省略 `end_date` 時，內建樣本預設以 2026-10-11 結束。查自己的網站時，則以 `SEO_PULSE_TIMEZONE` 的今天減 `SEO_PULSE_GSC_LAG_DAYS` 天選定日期。這個設定不會轉換來源資料的日界線：GSC 使用美國太平洋時區（`America/Los_Angeles`），GA4 使用各資源的 `time_zone`；兩者另列在 `data_scope`。baseline 是本週之前 28 天（含上週）的點擊／曝光總數除以 4；CTR 以該期間點擊除以曝光計算，平均排名以曝光加權，兩者不取每週或每日比率的算術平均。
 
 單題健檢：`website_checkup(question, days=7, end_date=None, site_url=None, property_id=None, production_hosts=None)`。`question` 為 `search`（Google 搜尋的曝光與點擊，需要 `site_url`）、`traffic`（流量來源的變化）、`actions`（重要事件）或 `google_outcomes`（Google 自然搜尋工作階段與關鍵事件）。後三者需要 `property_id`，並以 `site_url` 或 `production_hosts` 指定正式網域。比較相鄰的 7 或 28 天，回傳觀察、證據與一個下一步。要完整週報時改用 `weekly_report`。
 
 追查用工具：`list_sites`、`list_ga4_properties`、`gsc_query(start_date,end_date,dimensions,filters,site_url)`、`gsc_compare_weeks(end_date,dimensions,filters,site_url)`、`ga4_report(start_date,end_date,property_id,production_hosts,site_url,include_metadata)`、`ga4_compare_weeks(end_date,property_id,production_hosts,site_url)`、`detect_anomalies(current,previous,rules)`。`list_ga4_properties` 透過 Google Analytics Admin API 列出可讀的 GA4 資源，GCP 專案需啟用該 API。日期為 ISO 格式且包含起訖日；比較工具取結束日起 7 天及前 7 天。GSC 維度支援 date/query/page、filters 為等值字典。`ga4_report` 預設保留原本的 rows 清單介面，判讀前請使用 `include_metadata=True` 取得 rows 與 `data_quality`；`ga4_compare_weeks` 會保留兩期品質資訊。資料量大或需要完整週報時請用 `weekly_report`。
+
+### 大站查詢與截斷
+
+Google 明細每次查詢在主機篩選前，本機最多擷取 50,000 列，雲端預設 5,000 列。`SEO_PULSE_MAX_ROWS` 可設 1 至 100,000。GSC 無篩選的 date-only 控制查詢至少保留 56 列額度。單次查詢最多 8 頁，單頁 socket 或 RPC 逾時設定 10 秒，分頁經過 20 秒後不再取下一頁。一份報表可包含多個查詢，總耗時可能更長。
+
+MCP 明細清單最多 200 列，週對週比較每期最多 100 列，欄位太長時會更少。程式會在交給 MCP 前檢查 UTF-8 JSON 資料是否超過 64 KiB，傳輸封裝另計。無法帶品質資訊的清單超限會明確拒絕。可縮小範圍，或改用 `ga4_report(include_metadata=True)`、週比較工具取得有 `truncated`／`data_quality` 的預覽。不可加總截斷明細或用於異常判讀。`ga4_compare_weeks` 的 `channel_sessions` 在限制顯示列數前產生，只有 `channels_comparable=true` 才能比較。
 
 ### 數據口徑與未知值
 
@@ -194,7 +198,7 @@ macOS／Linux 的 `command` 改為 `/path/to/seo-pulse/.venv/bin/python`。套�
 
 ## 使用自己的網站
 
-若已用一行指令安裝，可沿用 [uvx 授權方式](README.md#connect-your-own-site)。以下步驟適用於[從原始碼安裝](#從原始碼安裝)的版本，請將用戶端既有的 seo-pulse 項目改指向專案虛擬環境。
+以下使用[原始碼安裝](#從原始碼安裝)的虛擬環境。若採用 uv，設定好下列環境變數後可執行 `uv run --locked --extra google seo-pulse auth`，用戶端也要用相同的 `--extra google` 啟動。
 
 本機版使用你自己建立的 Google OAuth 憑證，token 留在本機，查詢直接送往 Google。MCP 用戶端會收到工具回傳的資料，使用前請確認你選用的 AI 服務如何處理對話。
 
@@ -217,7 +221,7 @@ export SEO_PULSE_CONNECTOR="google"
 .venv/bin/seo-pulse auth
 ```
 
-MCP 設定中的 env 也須填入以上變數（使用絕對路徑），並將 `SEO_PULSE_CONNECTOR` 改為 `google`。帳號須已有對應 GSC 屬性及 GA4 資源的讀取權限。token 預設放在 repo 外的 `~/.config/seo-pulse/tokens/`，檔案僅擁有者可讀寫；`SEO_PULSE_TOKEN_DIR` 可覆寫位置。勿將憑證或 token 放入 repo；`.gitignore` 已排除 `tokens/` 與 `client_secret*.json`。有效 token 自動沿用，過期且可刷新時自動更新。
+MCP 設定中的 env 也須填入以上變數（使用絕對路徑），並將 `SEO_PULSE_CONNECTOR` 改為 `google`。帳號須已有對應 GSC 屬性及 GA4 資源的讀取權限。token 預設放在 repo 外的 `~/.config/seo-pulse/tokens/`，POSIX 系統以擁有者權限建立，Windows 則依目錄 ACL 控制存取，請使用個人受保護的目錄；`SEO_PULSE_TOKEN_DIR` 可覆寫位置。勿將憑證或 token 放入 repo；`.gitignore` 已排除 `tokens/` 與 `client_secret*.json`。有效 token 自動沿用，過期且可刷新時自動更新。
 
 GA4 先依 `SEO_PULSE_PRODUCTION_HOSTS`（逗號分隔，預設 example.com）白名單清理；localhost、127.0.0.1 與 `SEO_PULSE_EXCLUDE_HOSTS` 永遠排除。其他主機（含預覽站）一律排除。`clean_hosts` 回傳排除 sessions、比例及 >20% 污染警告；分析結果亦附此資料。正式主機採完整名稱匹配，不接受萬用字元，逗號後的空白會忽略。
 
@@ -241,7 +245,7 @@ current = {
 
 `gsc` 放同一層級的 query／page 診斷明細，`gsc_site` 放獨立 date-only 控制列，兩者不能混用。取得 baseline 後，以前 28 天的資料建立同樣的 `gsc`／`gsc_site` 結構，點擊與曝光除以 4；缺少 baseline 時 A1／A2／A8 不評估，全站控制不足時也不評估 A1／A2。
 
-使用 `ga4_compare_weeks` 的已清理 rows 時，把 `data_quality.current` 與 `data_quality.previous` 分別放進兩個 snapshot 的 `data_quality`，保留原始主機排除比例、來源時區與品質限制。未確認品質與跨期可比較性時，不根據 GA4 變化提出異常結論。A13 只有在呼叫端另行核對範圍與時區、明確傳入 `cross_source_comparable=True` 時才可評估；差異公式為 abs(GSC clicks − Google Organic sessions) / GSC clicks，不代表兩個指標應相等。規則優先序與限制以 `docs/rules.md` 為準，未評估不可寫成已檢查無異常。
+使用 `ga4_compare_weeks` 的已清理 rows 前，先確認沒有截斷。傳入完整資料時，把 `data_quality.current` 與 `data_quality.previous` 分別放進兩個 snapshot 的 `data_quality`，保留原始主機排除比例、來源時區與品質限制。未確認品質與跨期可比較性時，不根據 GA4 變化提出異常結論。A13 只有在呼叫端另行核對範圍與時區、明確傳入 `cross_source_comparable=True` 時才可評估；差異公式為 abs(GSC clicks − Google Organic sessions) / GSC clicks，不代表兩個指標應相等。規則優先序與限制以 `docs/rules.md` 為準，未評估不可寫成已檢查無異常。
 
 CTR 暫定值位於 `seo_pulse_mcp/config/ctr_benchmarks.json`，可用 `SEO_PULSE_CTR_BENCHMARKS_PATH` 或 `rules.ctr_benchmarks_path` 指向同格式 JSON，也可傳 `rules.expected_ctr_by_position`。這些值不是產業引用，累積 **4 週真實資料後須替換**為本站歷史中位數。
 
@@ -292,8 +296,8 @@ $env:SEO_PULSE_CONNECTOR = 'fixture'
 
 不自動更新；工具描述有任何改變都會換新版本號，指紋見 tool-contract.json。
 
-- 要確認是否有新版，請開啟 GitHub master 上的 [`tool-contract.json`](https://github.com/lslabs-studio/lslabs-seo-pulse/blob/master/tool-contract.json)，比對 `version` 與 `fingerprint` 和你本機的副本。
-- 若不同，請先看變更紀錄。以 `pip install -e .` 安裝且追蹤遠端主分支的使用者，確認工作樹乾淨後可執行 `git pull --ff-only`。升級到 0.5.0 請重跑原安裝指令，讓套件版本與工具定義一致。更新後重新啟動 MCP，讓用戶端重新載入工具。舊的 /demo 展示頁已移除，原有 JSON 樣本仍可取得。
+- 要確認是否有新版，請開啟 GitHub 預設分支的 [`tool-contract.json`](https://github.com/lslabs-studio/lslabs-seo-pulse/blob/HEAD/tool-contract.json)，比對 `version` 與 `fingerprint` 和你本機的副本。
+- 若不同，請先看變更紀錄。以 `pip install -e .` 安裝且追蹤遠端主分支的使用者，確認工作樹乾淨後可執行 `git pull --ff-only`。切換原始碼版本後請重跑與該版相符的安裝指令，讓套件版本與工具定義一致。更新後重新啟動 MCP，讓用戶端重新載入工具。舊的 /demo 展示頁已移除，原有 JSON 樣本仍可取得。
 - 升級 `mcp` 或 `pydantic` 之後，若 `tool-contract.json` 的指紋改變，也算一次版本變更，要換新版本號。
 - `.venv/bin/python scripts/generate_tool_contract.py --check` 可驗證本機伺服器是否與自己的合約一致。
 
@@ -317,7 +321,7 @@ py -m venv .venv
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-只用假資料試用時可改裝 `.[test]`；Google 相關測試會自動跳過。Windows 會一併安裝 `tzdata`，讓 `Asia/Taipei` 等時區可用。
+只驗證離線核心可裝 `.[test]`，包含授權物件與本機傳輸測試，需 Google API 用戶端的項目才跳過。完整測試可執行 `uv sync --locked --all-extras` 後執行 `uv run --no-sync python -m pytest -q`。連線 Firestore 的測試需另外指定測試專案，預設不執行。Windows 另裝 `tzdata` 支援 IANA 時區。
 
 ### 壞味道守門
 
@@ -331,16 +335,16 @@ py -m venv .venv
 
 ### Claude Code 外掛
 
-原有外掛仍可沿用。先安裝 [uv](https://docs.astral.sh/uv/)：macOS／Linux 執行 `curl -LsSf https://astral.sh/uv/install.sh | sh`，Windows 執行 `winget install astral-sh.uv`。Python 與套件由 uv 依 `uv.lock` 建在 plugin 自己的隔離環境，不碰你系統的 Python，也不用手動 pip install。
+先安裝 [uv](https://docs.astral.sh/uv/)。本機外掛以 `uv run --locked` 啟動，首次執行需要下載相依套件。從 GitHub 加入 marketplace 時取得遠端版本，測試本分支請用下方本機路徑。
 
 ```bash
 claude plugin marketplace add lslabs-studio/lslabs-seo-pulse
 claude plugin install seo-pulse@lslabs-seo-pulse
 ```
 
-也可以先 clone 再用本機路徑：`claude plugin marketplace add /absolute/path/to/lslabs-seo-pulse`。第一次啟動會下載依賴，約需數十秒。Windows、macOS、Linux 走同一套設定，Windows 11 已實測連線成功。
+本機版可執行 `claude plugin marketplace add /absolute/path/to/lslabs-seo-pulse`，再用上方第二行安裝。
 
-另附 Codex（`.codex-plugin/plugin.json`）與 Cursor（`.cursor-plugin/plugin.json`）manifest，啟動方式相同。
+Claude Code 與 Cursor 的設定使用 `${CLAUDE_PLUGIN_ROOT}`，Codex 依 `.codex-mcp.json` 的 `cwd` 從外掛目錄啟動。`uv run --locked --extra google python scripts/smoke_stdio_client.py` 會用官方 MCP SDK 依兩份設定實際啟動並核對 9 個工具、兩個截止日和英文週報。這只模擬宿主處理路徑的方式，未涵蓋各外掛商店、桌面用戶端與實站授權。宿主未替換路徑時，請改用[絕對路徑設定](#連接原始碼版本)。
 
 若從 GitHub 加入 marketplace，先執行 `claude plugin marketplace update lslabs-seo-pulse`，再執行 `claude plugin update seo-pulse@lslabs-seo-pulse`。
 

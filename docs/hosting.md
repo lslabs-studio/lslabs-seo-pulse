@@ -52,9 +52,14 @@ ChatGPT ──OAuth 2.1 + PKCE──▶ SEO Pulse（授權端 + MCP 伺服器）
 | `SEO_PULSE_RATE_PER_DAY` | | 每位使用者每日次數，預設 200 |
 | `SEO_PULSE_DAILY_TOTAL` | | 共享 namespace 每日總次數，預設 2000；UTC 日界線重置 |
 | `SEO_PULSE_CACHE_SECONDS` | | 相同呼叫的結果快取秒數，預設 900。命中快取不計次數，也不呼叫 Google |
+| `SEO_PULSE_LANGUAGE` | | `zh-TW`（預設）或 `en`，控制工具指引、工具標題與描述、健檢和報表 |
+| `SEO_PULSE_BRANDING` | | `on`（預設）或 `off`，控制報表頁尾連結及 MCP serverInfo 的網站與圖示。OAuth 和首頁導向另行設定 |
+| `SEO_PULSE_MAX_ROWS` | | Google 每次明細查詢上限，雲端預設 5,000，接受 1 到 100,000。GSC 全站日期控制至少保留 56 列額度 |
 | `SEO_PULSE_MAX_CONCURRENCY` | | 每個程序同時執行的工具數，預設 8；不是跨實例總併發 |
 | `SEO_PULSE_VERIFICATION_FILES` | | 網域驗證檔，格式 `/路徑=內容`，例如 OpenAI 上架要求的純文字 challenge |
 | `SEO_PULSE_ALLOWED_REDIRECT_HOSTS`／`SEO_PULSE_ALLOWED_HOSTS`／`SEO_PULSE_ALLOWED_ORIGINS` | | 覆寫 DCR 轉址主機（包含 Google 固定回呼；需明列其主機才放行），或增加允許的 Host、Origin |
+
+本版另有[取數與回傳上限](../README.zh-TW.md#大站查詢與截斷)。調高列數或併發數前要以實際資料分布驗證記憶體與延遲，單一工具可能執行多個查詢。
 
 雲端模式的每分鐘、每日、全站總次數與併發數必須是正整數；填 `0` 或負數會拒絕啟動，避免誤關成本限制。快取秒數可設 `0` 關閉快取，不接受負數。本機模式維持既有不限次數的設定，也不載入 Firestore client。
 
