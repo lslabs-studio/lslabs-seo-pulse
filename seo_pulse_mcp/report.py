@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 from . import comparison
 from .anomalies import aggregate, detect_anomalies
-from .ga4_metrics import ai_sessions, key_events, organic_sessions
+from .ga4_metrics import ai_sessions, key_events, observed_total, organic_sessions
 from .hosts import clean_hosts
 from .messages import tr
 from .rules import RULES
@@ -37,9 +37,7 @@ def _gsc_totals(rows):
 
 
 def _ga4_totals(rows, ai_sources):
-    if not rows:
-        return dict.fromkeys(("sessions", "organic_sessions", "google_organic_sessions", "ai_sessions", "key_events"))
-    return {"sessions": sum(row.get("sessions", 0) for row in rows),
+    return {"sessions": observed_total(rows, "sessions"),
             "organic_sessions": organic_sessions(rows),
             "google_organic_sessions": organic_sessions(rows, source="google"),
             "ai_sessions": ai_sessions(rows, ai_sources),
@@ -236,12 +234,30 @@ def _gsc_gaps(baseline, scope, details):
     return not_evaluated, warnings
 
 
-def _ga4_gaps(not_evaluated, warnings, rows, qualities, comparability):
+def _ga4_metric_gaps(totals, not_evaluated, warnings):
+    """Complete periods may have no rows for one specific channel or source."""
+    missing = {key for period in ("previous", "current") for key, value in totals[period].items() if value is None}
+    labels = [("A10", "organic_sessions", tr("自然搜尋工作階段", "organic search sessions")),
+              ("A11", "key_events", tr("關鍵事件", "key events")),
+              ("A12", "ai_sessions", tr("AI 來源工作階段", "sessions from AI sources"))]
+    for rule, key, label in labels:
+        if key in missing:
+            reason = tr(f"至少一期未取得「{label}」資料，無法判定變化。",
+                        f"At least one period lacks data for {label}. The change is unknown.")
+            not_evaluated.append({"rules": rule, "reason": reason})
+    if "google_organic_sessions" in missing and "organic_sessions" not in missing:
+        warnings.append(tr("至少一期缺少 Google 自然搜尋工作階段，其他搜尋來源仍列入自然搜尋合計。",
+                           "Google organic sessions are missing for at least one period. "
+                           "Organic search totals include other search sources."))
+
+
+def _ga4_gaps(not_evaluated, warnings, totals, qualities, comparability):
     """Append the rules the GA4 reads cannot support, the A13 note and the GA4 quality warnings."""
-    ga_now, ga_old = rows
     quality_now, quality_old = qualities
     same_ga4_timezone, ga4_evaluable = comparability
-    if not ga4_evaluable or not ga_now or not ga_old:
+    if ga4_evaluable:
+        _ga4_metric_gaps(totals, not_evaluated, warnings)
+    else:
         not_evaluated.append({"rules": "A10-A12/A14（GA4）", "reason": tr(
             "GA4 品質資訊不足、受限制、兩期時區不可比較或任一期沒有正式網域列；不推定零值跌幅或追蹤故障。",
             "GA4 quality restrictions, incomplete metadata, incompatible time zones or missing production rows "
@@ -310,7 +326,10 @@ def build_weekly_report(gsc, ga4, settings, end_date=None, top_n=20, now=None, r
         item.pop("data_quality", None)
 
     not_evaluated, warnings = _gsc_gaps(baseline, scope, (gsc_now, gsc_old))
-    _ga4_gaps(not_evaluated, warnings, (ga_now, ga_old), (quality_now, quality_old),
+    ai_sources = (rules or {}).get("ai_sources", RULES["ai_sources"])
+    ga4_totals = {"current": _ga4_totals(ga_now, ai_sources),
+                  "previous": _ga4_totals(ga_old, ai_sources)}
+    _ga4_gaps(not_evaluated, warnings, ga4_totals, (quality_now, quality_old),
               (same_ga4_timezone, ga4_evaluable))
     warnings.append(tr("GSC 頁面／查詢為 API 回傳的診斷明細，可能省略匿名或其他列；不能加總為全站、推定未回傳項目為零或計算可信覆蓋率。",
                        "GSC page and query results may omit anonymous or other rows. Do not sum them for site totals, "
@@ -329,13 +348,10 @@ def build_weekly_report(gsc, ga4, settings, end_date=None, top_n=20, now=None, r
                            "The GSC domain property includes them. Set production_hosts if they are production sites."))
 
     origin = settings.canonical_origin
-    ai_sources = (rules or {}).get("ai_sources", RULES["ai_sources"])
     gsc_totals = {"current": _gsc_totals(site_now), "previous": _gsc_totals(site_old),
                   "baseline_weekly_avg": _gsc_totals(baseline["gsc_site"]) if baseline and baseline["gsc_site"] else None}
     gsc_totals["change_pct"] = {k: _change(gsc_totals["current"][k], gsc_totals["previous"][k])
                                 if scope["periods_comparable"] else None for k in gsc_totals["current"]}
-    ga4_totals = {"current": _ga4_totals(ga_now, ai_sources),
-                  "previous": _ga4_totals(ga_old, ai_sources)}
     ga4_totals["change_pct"] = {k: _change(ga4_totals["current"][k], ga4_totals["previous"][k]) if ga4_evaluable else None
                                 for k in ga4_totals["current"]}
     return {

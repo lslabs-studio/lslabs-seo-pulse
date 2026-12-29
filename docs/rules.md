@@ -19,7 +19,7 @@
 | A9 | 非正式網址出現在搜尋結果 | GSC 網址的 scheme 或主機與 `SEO_PULSE_CANONICAL_ORIGIN` 不同（含 www 變體） | 1 | 該網址本週曝光 | medium |
 | A10 | 自然搜尋 sessions 下滑 | GA4 Organic Search sessions 比上週少 ≥30% | 30 | 上週 sessions | high |
 | A11 | 關鍵事件下滑 | GA4 關鍵事件比上週少 ≥40% | 5 | 上週關鍵事件 | high |
-| A12 | AI 來源流量變化 | 兩期皆有 GA4 回傳資料時，AI 來源（chatgpt.com、perplexity.ai 等）sessions 從 0 出現，或增減 ≥50%；整期無 rows 不推定為 0 | 5 | 本週與上週較大者 | info |
+| A12 | AI 來源流量變化 | 兩期皆有 GA4 的 AI 來源列時，這些來源（chatgpt.com、perplexity.ai 等）sessions 從明確的 0 增加，或增減 ≥50% | 5 | 本週與上週較大者 | info |
 | A13 | GSC 點擊與 GA4 自然搜尋落差 | 呼叫端明確設 `cross_source_comparable=True`、兩期控制資料存在，且 \|GSC 控制點擊 − GA4 Google 自然搜尋 sessions\| ÷ GSC 控制點擊 > 50%，兩者都需 ≥20；週報尚未核對範圍時不評估 | 20 | 兩者較小者 | low |
 | A14 | 日期無回傳或零值（待查） | 本週某天 GSC 控制曝光或 GA4 sessions 未回傳或為 0，但前後一天均大於 0；只提示待查，不能判定資料缺漏或追蹤故障，區間頭尾不推定 | 0 | — | info |
 
@@ -39,7 +39,8 @@
 - 兩週各有完整 7 天時可比較兩期，基期為零的指標仍不算變化率。若前 28 天控制列未齊，週報的 `baseline_weekly_avg` 為 `null`，A1、A2 列入未評估。查看 `data_scope.gsc` 的 `returned_days`、`missing_dates` 與 `baseline_days` 可核對涵蓋範圍。單獨使用 `detect_anomalies` 時由呼叫端確認期間是否完整。
 - 兩個入口都依 GA4 有效主機列、品質與時區判斷能否比較，真站不要求每天都有事件。內建 GA4 示範若超出樣本日期，僅列觀測值。週報可從 `data_scope.ga4.status` 與 `periods_comparable` 判讀。
 - `gsc` 只放同一層級的 query／page 診斷明細。週報分別查兩週的 query × page。A8 只核對查詢有無出現，前四週另查 query 即可。`gsc_site` 獨立按日取得全站控制列，供 A1、A2、A13 和 A14 使用。`baseline.gsc_site` 為前四週每週平均。明細可能因匿名查詢或回傳限制而少於控制值，不能冒稱全站總量。[GSC 全量資料限制](https://developers.google.com/webmaster-tools/v1/how-tos/all-your-data)
-- 沒有回傳列保留未知值，不補為 0。A7 的本期與 A8 的前期為 `None`，變化率也為 `None`；A14 區分明確回傳 0 與未回傳的 `None`。明細發現標示 `scope=returned_details`，不能由少列推論整站故障。[Search Analytics 查詢說明](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)
+- 沒有回傳列保留未知值，不補為 0。A7 的本期與 A8 的前期為 `None`，變化率也為 `None`。A14 區分明確回傳 0 與未回傳的 `None`。前後兩天的觀測值列在 `evidence_note`，沒有週對週比較，`previous` 與變化率皆為空值。明細發現標示 `scope=returned_details`，不能由少列推論整站故障。[Search Analytics 查詢說明](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)
+- GA4 即使有全站工作階段，某期未回傳自然搜尋、Google 自然搜尋或 AI 來源的列時，該項數值與變化率仍然未知。其他搜尋引擎可計入自然搜尋，不能代替 Google 的工作階段。只有兩期都有相符列且具備必要欄位才判斷變化。明確回傳零可判斷跌至零，基期為零仍無法計算變化率。若任一列缺少關鍵事件數，該期事件總數也未知。
 - GA4 先依 `SEO_PULSE_PRODUCTION_HOSTS` 白名單清理，localhost、127.0.0.1 與 `SEO_PULSE_EXCLUDE_HOSTS` 一律排除。A10–A13 與 GA4 A14 需兩期 `data_quality.ga4_evaluable=True` 且 `time_zone` 均已知相同，或由呼叫端以兩期頂層 `ga4_evaluable=True` 明確確認可評估；完全未提供品質資料視為未知。任何頂層／內層 false，或已提供但未知／不一致的時區，都會停止評估，不能用頂層 true 覆蓋。A10–A12 另要求兩期均有清理後 rows。時區、抽樣、閾值等品質依 API metadata 判讀。[GA4 ResponseMetaData](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/ResponseMetaData)
 - A13 的明確 opt-in 表示呼叫端已核對期間、時區、網站範圍；GSC 點擊與 GA4 sessions 仍是不同指標，差異不是資料錯誤或因果結論。週報未完成此核對時列為未評估。
 - 缺少資料或品質限制的規則列在 `weekly_report` 的 `not_evaluated`，週報不可宣稱已檢查。

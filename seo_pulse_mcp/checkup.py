@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from . import comparison
 from .connectors.fixture import FixtureGSCConnector
-from .ga4_metrics import channel_sessions
+from .ga4_metrics import channel_sessions, key_events, observed_total, organic_rows
 from .messages import tr
 from .render import render_checkup
 from .report import _change, _gsc_totals, read_ga4_report
@@ -87,8 +87,13 @@ def _ga4_metrics(result, question, older, newer):
         return _google_outcomes(result, older, newer)
     key, column = ("sessions", "sessions") if question == "traffic" else ("key_events", "keyEvents")
     keys = (key,)
-    before = {key: sum(row[column] for row in older) if older else None}
-    after = {key: sum(row[column] for row in newer) if newer else None}
+    before = {key: observed_total(older, column)}
+    after = {key: observed_total(newer, column)}
+    if (older and before[key] is None) or (newer and after[key] is None):
+        result["status"] = "insufficient_data"
+        result["limits"].append(tr(f"至少一列缺少 {column}，該期總數未知。",
+                                   f"At least one row lacks {column}. The period total is unknown."))
+        return keys, before, after
     if question == "traffic":
         old, new = channel_sessions(older), channel_sessions(newer)
         paired = sorted(old.keys() & new.keys())
@@ -100,11 +105,8 @@ def _ga4_metrics(result, question, older, newer):
 
 
 def _google_totals(rows):
-    google = [row for row in rows if row.get("sessionSource") == "google"
-              and row.get("sessionDefaultChannelGroup") == "Organic Search"]
-    return {key: sum(row[column] for row in google) if google and all(
-        row.get(column) is not None for row in google) else None
-        for key, column in (("sessions", "sessions"), ("key_events", "keyEvents"))}
+    google = list(organic_rows(rows, "google"))
+    return {"sessions": observed_total(google, "sessions"), "key_events": key_events(google)}
 
 
 def _google_outcomes(result, older, newer):

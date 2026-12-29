@@ -119,7 +119,8 @@ def test_weekly_report_on_fixture_keeps_quality_and_is_compact():
     assert all('data_quality' not in f for f in report['findings'])
     assert report['totals']['ga4']['current']['sessions'] == 140
     assert report["data_scope"]["gsc"]["baseline_days"] == 7
-    assert [item['rules'] for item in report['not_evaluated']] == ['A1/A2', 'A13']
+    assert all(report["totals"]["ga4"][key]["ai_sessions"] is None for key in ("current", "previous"))
+    assert [item['rules'] for item in report['not_evaluated']] == ['A1/A2', 'A12', 'A13']
 
 
 def test_weekly_report_lists_rules_without_baseline():

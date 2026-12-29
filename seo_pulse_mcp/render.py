@@ -142,7 +142,7 @@ def _totals(report):
                 for key, label in [("sessions", "Sessions"),
                                    ("organic_sessions", tr("自然搜尋 sessions", "Organic search sessions")),
                                    ("google_organic_sessions", tr("Google 自然搜尋 sessions", "Google organic sessions")),
-                                   ("ai_sessions", tr("AI 來源 sessions", "AI referral sessions")),
+                                   ("ai_sessions", tr("AI 來源 sessions", "Sessions from AI sources")),
                                    ("key_events", tr("關鍵事件", "Key events"))]]
     header = [tr("指標", "Metric"), tr("本週", "This week"), tr("上週", "Last week"), tr("變化", "Change")]
     return (["### Google Search Console", ""] + _table(header + [tr("前四週平均", "Prior 4-week average")], gsc_rows)
