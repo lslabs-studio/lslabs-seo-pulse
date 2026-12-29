@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from .ga4_metrics import ai_sessions, key_events, organic_sessions
 from .hosts import clean_hosts
+from .messages import tr
 from .rules import RULES
 from .settings import load_settings
 
@@ -95,8 +96,10 @@ class _Evaluation:
                              score=weight * (math.log10(1 + delta) + 1) * confidence if impact_known else 0,
                              scope=evidence.scope or ('returned_details' if rule in ('A3','A4','A5','A6','A7','A8','A9')
                                                       else 'property_control' if rule in ('A1','A2') else 'filtered_ga4'),
-                             possible_cause='需人工確認內容、搜尋需求或追蹤設定',
-                             recommendation='檢查對應頁面／查詢及資料來源後提出修正建議'))
+                             possible_cause=tr('需人工確認內容、搜尋需求或追蹤設定',
+                                               'Review the content, search demand and tracking settings.'),
+                             recommendation=tr('檢查對應頁面／查詢及資料來源後提出修正建議',
+                                               'Check the page, query and data source before suggesting a change.')))
         if evidence.note:
             findings[-1]['evidence_note'] = evidence.note
 
@@ -160,10 +163,13 @@ def _detail_rules(run, current, previous, origin):
             if 11 <= pos <= 20: run.emit('A6', entity, _Evidence(pos, o.get('position'), ni, n, o))
             if not n and o:
                 run.emit('A7', entity, _Evidence(None, oi, oi, n, o,
-                                                 note='本期查詢明細未回傳；不能據此認定曝光歸零。'))
+                                                 note=tr('本期查詢明細未回傳；不能據此認定曝光歸零。',
+                                                         'This query was absent this period. Its impressions are unknown.')))
             if n and baseline is not None and entity not in old and entity not in base:
                 run.emit('A8', entity, _Evidence(ni, None, ni, n, o,
-                                                 note='本期明細觀察到此查詢，前期與 baseline 未回傳；不代表首次獲得曝光。'))
+                                                 note=tr('本期明細觀察到此查詢，前期與 baseline 未回傳；不代表首次獲得曝光。',
+                                                         'This query appears only in the current results. Its first '
+                                                         'impression may predate the previous and baseline periods.')))
 
 
 def _noncanonical_rule(run, rows, origin):
@@ -178,7 +184,8 @@ def _noncanonical_rule(run, rows, origin):
     for page, values in sorted(bad.items()):
         n = aggregate(values)['site']
         run.emit('A9', page, _Evidence(n['impressions'], None, n['impressions'], n,
-                                       note='本期回傳明細中觀察到非正式網址，未建立跨期比較。'))
+                                       note=tr('本期回傳明細中觀察到非正式網址，未建立跨期比較。',
+                                               'A noncanonical URL appeared this period. No comparison was made.')))
 
 
 def _ga4_rules(run, periods):
@@ -201,7 +208,9 @@ def _cross_source_rule(run, periods, current):
         run.emit('A13', 'Google organic vs GSC', _Evidence(
             sessions, clicks, min(clicks,sessions), site, old_site,
             scope='explicit_cross_source_comparison',
-            note='呼叫端明確確認期間、時區與網站範圍可比較；點擊與 sessions 仍是不同指標。'))
+            note=tr('呼叫端明確確認期間、時區與網站範圍可比較；點擊與 sessions 仍是不同指標。',
+                    'The caller confirmed matching periods, time zones and site scope. '
+                    'Clicks and sessions still measure different things.')))
 
 
 def _daily_gap_rule(run, site_rows, ga_rows):
@@ -217,7 +226,9 @@ def _daily_gap_rule(run, site_rows, ga_rows):
                 run.emit('A14', f'{source}:{middle}', _Evidence(
                     daily.get(middle), daily[day], 0,
                     scope='property_control' if source == 'gsc' else 'filtered_ga4', observation=True,
-                    note='此日無回傳或為零，前後日有觀測；不能據此判定資料缺漏或追蹤故障。'))
+                    note=tr('此日無回傳或為零，前後日有觀測；不能據此判定資料缺漏或追蹤故障。',
+                            'The days on either side have data. A missing row or zero on this date alone '
+                            'cannot confirm data loss or a tracking failure.')))
 
 
 def _ranked(findings, quality):

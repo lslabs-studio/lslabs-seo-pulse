@@ -11,6 +11,7 @@ from . import comparison
 from .anomalies import aggregate, detect_anomalies
 from .ga4_metrics import ai_sessions, key_events, organic_sessions
 from .hosts import clean_hosts
+from .messages import tr
 from .rules import RULES
 
 GSC_DAILY = ["date", "query", "page"]
@@ -72,7 +73,8 @@ def read_ga4_report(connector, start, end, settings, production_hosts=None):
     zones = {page.get("time_zone") for page in pages if page is not None}
     zone = next(iter(zones)) if len(zones) == 1 and None not in zones and metadata.get("available") else None
     if not zone:
-        flags.append("GA4 資源時區未取得或分頁不一致。")
+        flags.append(tr("GA4 資源時區未取得或分頁不一致。",
+                        "The GA4 property time zone is missing or differs across pages."))
     flags = list(dict.fromkeys(flags))
     quality.update(ga4_metadata=metadata, ga4_warnings=flags, ga4_evaluable=not flags,
                    time_zone=zone, rows_returned=len(raw))
@@ -81,24 +83,31 @@ def read_ga4_report(connector, start, end, settings, production_hosts=None):
 
 def _ga4_quality_flags(metadata, pages):
     flags = []
+    unknown = tr("未取得完整 GA4 品質資訊，資料完整度未知。",
+                 "GA4 quality metadata is incomplete. Data coverage is unknown.")
     if not metadata.get("available") or not pages:
-        flags.append("未取得完整 GA4 品質資訊，資料完整度未知。")
+        flags.append(unknown)
     for page in pages:
         if page is None:
-            flags.append("未取得完整 GA4 品質資訊，資料完整度未知。")
+            flags.append(unknown)
             continue
         if page.get("subject_to_thresholding") is None:
-            flags.append("GA4 未回傳資料門檻旗標，是否受門檻限制未知。")
+            flags.append(tr("GA4 未回傳資料門檻旗標，是否受門檻限制未知。",
+                            "GA4 did not report whether data thresholds applied."))
         if page.get("subject_to_thresholding"):
-            flags.append("GA4 套用資料門檻；可能隱藏部分資料，不能據此確認是否確有缺漏。")
+            flags.append(tr("GA4 套用資料門檻；可能隱藏部分資料，不能據此確認是否確有缺漏。",
+                            "GA4 applied data thresholds. Some data may be hidden, but omissions are unconfirmed."))
         if page.get("data_loss_from_other_row"):
-            flags.append("GA4 高基數資料已合併至 (other)，明細不完整。")
+            flags.append(tr("GA4 高基數資料已合併至 (other)，明細不完整。",
+                            "GA4 grouped high-cardinality rows under (other). Detail is incomplete."))
         if page.get("sampling_metadatas"):
-            flags.append("GA4 回傳取樣資訊，請先檢查 sampling_metadatas。")
+            flags.append(tr("GA4 回傳取樣資訊，請先檢查 sampling_metadatas。",
+                            "GA4 returned sampling information. Check sampling_metadatas."))
         if page.get("data_truncation_reasons"):
-            flags.append("GA4 回傳資料截斷資訊，請檢查 data_truncation_reasons。")
+            flags.append(tr("GA4 回傳資料截斷資訊，請檢查 data_truncation_reasons。",
+                            "GA4 reported truncated data. Check data_truncation_reasons."))
         if page.get("empty_reason"):
-            flags.append(f"GA4 空報表原因：{page['empty_reason']}。")
+            flags.append(tr("GA4 空報表原因：{}。", "GA4 returned an empty report due to {}.").format(page["empty_reason"]))
     return flags
 
 
@@ -151,25 +160,42 @@ def _gsc_gaps(baseline, scope, details):
     """Rule eligibility is separate from the two-week change shown in the table."""
     gsc_now, gsc_old = details
     not_evaluated, warnings = [], []
-    for period, label in (("current", "本週"), ("previous", "上週")):
+    for period, label in (("current", tr("本週", "This week")), ("previous", tr("上週", "Last week"))):
         missing = scope["missing_dates"][period]
         if missing:
-            warnings.append(f"{label} GSC 只有 {7 - len(missing)}/7 天回傳控制列。未回傳日期：{'、'.join(missing)}。"
-                            "可能沒有曝光或尚未取得資料，請核對相同日期，暫不計算全站週變化。")
+            dates = tr("、", ", ").join(missing)
+            warnings.append(tr(
+                f"{label} GSC 只有 {7 - len(missing)}/7 天回傳控制列。未回傳日期：{dates}。"
+                "可能沒有曝光或尚未取得資料，請核對相同日期，暫不計算全站週變化。",
+                f"{label} GSC returned property totals for {7 - len(missing)}/7 days. Missing dates include {dates}. "
+                "There may be no impressions or the data may be delayed. Recheck the same dates before comparing weeks."))
     if scope["baseline_days"] < 7 * BASELINE_WEEKS:
-        warnings.append(f'前四週只有 {scope["baseline_days"]}/{7 * BASELINE_WEEKS} 天回傳控制列，暫不計算每週平均。')
+        coverage = f'{scope["baseline_days"]}/{7 * BASELINE_WEEKS}'
+        warnings.append(tr(f'前四週只有 {coverage} 天回傳控制列，暫不計算每週平均。',
+                           f'GSC returned property totals for {coverage} baseline days. The weekly average is unavailable.'))
     if baseline is None:
-        not_evaluated.append({"rules": "A1/A2/A8", "reason": "前四週沒有 GSC 資料，無法比較 baseline。"})
+        not_evaluated.append({"rules": "A1/A2/A8", "reason": tr("前四週沒有 GSC 資料，無法比較 baseline。",
+                                                               "GSC returned no data for the four-week baseline.")})
     elif not scope["periods_comparable"] or not baseline["gsc_site"]:
-        not_evaluated.append({"rules": "A1/A2", "reason": "本週、上週或前四週的全站控制日期不足，無法確認全站下滑。"})
+        not_evaluated.append({"rules": "A1/A2", "reason": tr(
+            "本週、上週或前四週的全站控制日期不足，無法確認全站下滑。",
+            "Missing dates this week, last week or in the baseline prevent confirming a sitewide decline.")})
     if not gsc_now:
-        not_evaluated.append({"rules": "A3-A6/A8/A9", "reason": "本週沒有回傳 GSC 診斷明細，不代表全站零流量。"})
+        not_evaluated.append({"rules": "A3-A6/A8/A9", "reason": tr(
+            "本週沒有回傳 GSC 診斷明細，不代表全站零流量。",
+            "GSC returned no detail rows this week. Site traffic may still be positive.")})
     if not gsc_old:
-        not_evaluated.append({"rules": "A3/A4/A7", "reason": "上週沒有回傳 GSC 診斷明細，無法建立頁面／查詢的跨期比較。"})
+        not_evaluated.append({"rules": "A3/A4/A7", "reason": tr(
+            "上週沒有回傳 GSC 診斷明細，無法建立頁面／查詢的跨期比較。",
+            "GSC returned no detail rows last week, so pages and queries cannot be compared.")})
     if gsc_now and gsc_old and not scope["periods_comparable"]:
-        not_evaluated.append({"rules": "A3/A4", "reason": "控制日期不足，僅保留明細觀測值，暫不判定頁面跌幅或排名跌出前十。"})
+        not_evaluated.append({"rules": "A3/A4", "reason": tr(
+            "控制日期不足，僅保留明細觀測值，暫不判定頁面跌幅或排名跌出前十。",
+            "Missing property dates prevent confirming a page decline or a drop out of the top ten.")})
     if not scope["returned_days"]["current"]:
-        not_evaluated.append({"rules": "A14（GSC）", "reason": "本週沒有 GSC 控制列，無法辨識日期觀測中斷。"})
+        not_evaluated.append({"rules": "A14（GSC）", "reason": tr(
+            "本週沒有 GSC 控制列，無法辨識日期觀測中斷。",
+            "GSC returned no property totals this week, so daily gaps cannot be identified.")})
     return not_evaluated, warnings
 
 
@@ -179,14 +205,22 @@ def _ga4_gaps(not_evaluated, warnings, rows, qualities, comparability):
     quality_now, quality_old = qualities
     same_ga4_timezone, ga4_evaluable = comparability
     if not ga4_evaluable or not ga_now or not ga_old:
-        not_evaluated.append({"rules": "A10-A12/A14（GA4）", "reason": "GA4 品質資訊不足、受限制、兩期時區不可比較或任一期沒有正式網域列；不推定零值跌幅或追蹤故障。"})
-    not_evaluated.append({"rules": "A13", "reason": "尚未核對 GSC 屬性與 GA4 主機範圍、來源時區；clicks 與 sessions 不能直接對帳。"})
-    for label, quality in (("本週", quality_now), ("上週", quality_old)):
-        warnings.extend(f"{label}：{warning}" for warning in quality["ga4_warnings"])
+        not_evaluated.append({"rules": "A10-A12/A14（GA4）", "reason": tr(
+            "GA4 品質資訊不足、受限制、兩期時區不可比較或任一期沒有正式網域列；不推定零值跌幅或追蹤故障。",
+            "GA4 quality restrictions, incomplete metadata, incompatible time zones or missing production rows "
+            "prevent confirming a drop to zero or a tracking failure.")})
+    not_evaluated.append({"rules": "A13", "reason": tr(
+        "尚未核對 GSC 屬性與 GA4 主機範圍、來源時區；clicks 與 sessions 不能直接對帳。",
+        "The GSC property, GA4 host scope and source time zones have not been reconciled. "
+        "Avoid comparing clicks directly with sessions.")})
+    for prefix, quality in ((tr("本週：", "This week, "), quality_now), (tr("上週：", "Last week, "), quality_old)):
+        warnings.extend(prefix + warning for warning in quality["ga4_warnings"])
     if not same_ga4_timezone:
-        warnings.append("GA4 兩期時區不同或未知，停止週對週比較。")
+        warnings.append(tr("GA4 兩期時區不同或未知，停止週對週比較。",
+                           "GA4 time zones differ or are unknown. The weeks cannot be compared."))
     if not ga4_evaluable:
-        warnings.append("GA4 表格只列 API 回傳的觀測值，完整度或兩期可比性未確認，變化百分比不予計算。")
+        warnings.append(tr("GA4 表格只列 API 回傳的觀測值，完整度或兩期可比性未確認，變化百分比不予計算。",
+                           "GA4 shows observed values only. Percentage changes require comparable, complete data."))
 
 
 def build_weekly_report(gsc, ga4, settings, end_date=None, top_n=20, now=None, rules=None,
@@ -235,14 +269,21 @@ def build_weekly_report(gsc, ga4, settings, end_date=None, top_n=20, now=None, r
     not_evaluated, warnings = _gsc_gaps(baseline, scope, (gsc_now, gsc_old))
     _ga4_gaps(not_evaluated, warnings, (ga_now, ga_old), (quality_now, quality_old),
               (same_ga4_timezone, ga4_evaluable))
-    warnings.append("GSC 頁面／查詢為 API 回傳的診斷明細，可能省略匿名或其他列；不能加總為全站、推定未回傳項目為零或計算可信覆蓋率。")
+    warnings.append(tr("GSC 頁面／查詢為 API 回傳的診斷明細，可能省略匿名或其他列；不能加總為全站、推定未回傳項目為零或計算可信覆蓋率。",
+                       "GSC page and query results may omit anonymous or other rows. Do not sum them for site totals, "
+                       "treat missing rows as zero or infer coverage."))
     if quality_now["pollution_warning"]:
-        warnings.append(f"資料污染警告：本週 GA4 有 {quality_now['pollution_ratio']:.0%} sessions 來自非正式網域。")
+        ratio = f"{quality_now['pollution_ratio']:.0%}"
+        warnings.append(tr(f"資料污染警告：本週 GA4 有 {ratio} sessions 來自非正式網域。",
+                           f"Check the host filter. Nonproduction hosts accounted for {ratio} of GA4 sessions this week."))
     # A chosen host list is a scope decision; only prompt when hosts were derived from site_url.
     if quality_now["subdomain_sessions"] and not settings.hosts_explicit:
-        hosts = "、".join(quality_now["subdomain_hosts"])
-        warnings.append(f"同網域其他子網域（{hosts}）本週 {quality_now['subdomain_sessions']:,} sessions 未計入 GA4；"
-                        "Search Console 網域屬性會計入這些子網域，若它們也是正式站，請傳 production_hosts。")
+        hosts = tr("、", ", ").join(quality_now["subdomain_hosts"])
+        sessions = f"{quality_now['subdomain_sessions']:,}"
+        warnings.append(tr(f"同網域其他子網域（{hosts}）本週 {sessions} sessions 未計入 GA4；"
+                           "Search Console 網域屬性會計入這些子網域，若它們也是正式站，請傳 production_hosts。",
+                           f"GA4 excludes {sessions} sessions this week from sibling hosts including {hosts}. "
+                           "The GSC domain property includes them. Set production_hosts if they are production sites."))
 
     origin = settings.canonical_origin
     ai_sources = (rules or {}).get("ai_sources", RULES["ai_sources"])
