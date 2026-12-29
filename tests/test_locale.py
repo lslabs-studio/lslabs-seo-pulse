@@ -4,7 +4,10 @@ import re
 import pytest
 
 from seo_pulse_mcp import server
+from seo_pulse_mcp.branding import footer
+from seo_pulse_mcp.render import render_markdown
 from seo_pulse_mcp.report import _ga4_quality_flags
+from seo_pulse_mcp.rules import RULE_LABELS
 
 
 @pytest.fixture
@@ -54,8 +57,79 @@ def test_quality_flags_include_missing_unknown_and_restricted_metadata():
 def test_checkup_includes_english_limits_and_actions(question, end):
     result = server.website_checkup(question, end_date=end)
     assert_english(result["next_step"])
+    assert_english(result["answer"])
+    assert result["answer"].startswith("[Sample data] ")
+    assert result["answer"].endswith(result["next_step"])
+    assert result["source"] in result["answer"] and end in result["answer"]
+    if question == "google_outcomes":
+        assert "order" in result["answer"] and "causation" in result["answer"]
     for limit in result["limits"]:
         assert_english(limit)
     if question == "search" and end == "2026-10-12":
         assert "2026-10-12" in result["next_step"]
         assert result["decision"]["priority"] == "check_coverage"
+        assert "%" not in result["answer"] and "64" in result["answer"] and "24" in result["answer"]
+
+
+def test_language_changes_only_generated_text(monkeypatch, english):
+    report = server.weekly_report("2026-10-11")
+    search = server.website_checkup("search", end_date="2026-10-11")
+    md = server.weekly_report("2026-10-11", format="markdown")
+    assert md.startswith("# LS-Labs SEO Pulse\n")
+    assert "This week 2026-10-05" in md and "Last week 2026-09-28" in md
+    assert "Prior 4-week average" in md and md.count("> AI:") == 2
+    assert "| Clicks | 28 | 70 | -60.0% |" in md
+    assert "A10 Organic search sessions fell" in md
+    assert "## Data quality" in md and "A13" in md and "7/28" in md
+    query = report["top_queries"][0]["entity"]
+    assert query in md and "假資料" in query
+    assert_english(md.replace(query, ""))
+    assert "60.0%" in search["answer"] and "impressions" in search["answer"]
+    monkeypatch.setenv("SEO_PULSE_LANGUAGE", "zh-TW")
+    default = server.weekly_report("2026-10-11")
+    zh = server.website_checkup("search", end_date="2026-10-11")
+    for key in ("totals", "top_queries", "top_pages", "periods", "priority_counts", "data_scope"):
+        assert report[key] == default[key]
+    for key in ("metrics", "periods", "decision", "scope", "status"):
+        assert search[key] == zh[key]
+
+
+def test_english_rule_labels_and_literal_queries(english):
+    report = server.weekly_report("2026-10-11")
+    report["findings"] = [{**report["findings"][0], "rule": rule, "entity": "a|b"} for rule in RULE_LABELS]
+    md = render_markdown(report)
+    assert r"a\|b" in md
+    for key in RULE_LABELS:
+        assert re.search(rf"\| {key} [A-Za-z]", md)
+    report["findings"] = [{**report["findings"][0], "rule": "A4", "entity": "site"}]
+    assert "| site |" in render_markdown(report)
+
+
+def test_unknown_values_cannot_read_as_zero_or_published_data(english):
+    result = server.website_checkup("google_outcomes", end_date="2027-03-28")
+    assert "no count" in result["answer"]
+    assert "count was unknown previously and unknown this period" in result["answer"]
+    assert "%" not in result["answer"]
+    md = server.weekly_report("2027-03-28", format="markdown")
+    assert "No data this week" in md and "Unavailable" in md
+    assert "sample data" in md and "2027-03-28" in md
+
+
+@pytest.mark.parametrize("locale", ["en", "zh-TW"])
+def test_branding_is_optional_independently_of_language(monkeypatch, locale):
+    monkeypatch.setenv("SEO_PULSE_LANGUAGE", locale)
+    monkeypatch.setenv("SEO_PULSE_BRANDING", "off")
+    md = server.weekly_report("2026-10-11", format="markdown")
+    assert "LS-Labs" not in md and "lslabs.tw" not in md and "utm_" not in md
+    assert "\n---\n" not in md and not footer("cloud")
+    assert "| 28 | 70 | -60.0% |" in md
+    monkeypatch.setenv("SEO_PULSE_BRANDING", "on")
+    assert "utm_content=cloud" in footer("cloud")
+    assert "utm_content=local" in server.weekly_report("2026-10-11", format="markdown")
+
+
+@pytest.mark.parametrize("key", ["SEO_PULSE_LANGUAGE", "SEO_PULSE_BRANDING"])
+def test_invalid_output_preferences_are_explicit(monkeypatch, key):
+    monkeypatch.setenv(key, "typo")
+    with pytest.raises(ValueError, match=key):
+        server.weekly_report("2026-10-11", format="markdown")
