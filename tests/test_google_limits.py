@@ -1,10 +1,11 @@
 """Google SDK request shapes and local cutoffs, using no accounts or network."""
+from datetime import date, timedelta
 from unittest.mock import Mock, patch
 
 import pytest
 
 pytest.importorskip("googleapiclient", reason="Install the google extra for connector tests")
-from google.analytics.data_v1beta.types import RunReportResponse
+from google.analytics.data_v1beta.types import RunReportRequest, RunReportResponse
 from seo_pulse_mcp import server
 from seo_pulse_mcp.connectors import google as g
 
@@ -35,16 +36,81 @@ def _search(size, hosted=False):
     return connector, calls
 
 
-def _analytics(*pages):
+def _analytics(*pages, sources=None):
     client = Mock()
-    response = RunReportResponse
-    row = {"dimension_values": [{"value": v} for v in ("20261011", "example.com", "Organic Search", "google")],
-           "metric_values": [{"value": "20"}, {"value": "2.5"}]}
+    names = iter(sources if sources is not None else range(sum(size for size, _ in pages)))
+
+    def row():
+        values = ("20261011", "example.com", "Organic Search", str(next(names)))
+        return {"dimension_values": [{"value": v} for v in values],
+                "metric_values": [{"value": "20"}, {"value": "2.5"}]}
+
     client.run_report.side_effect = [
-        response(rows=[row] * size, row_count=count,
-                 metadata={"subject_to_thresholding": False, "time_zone": "Asia/Taipei"})
+        RunReportResponse(rows=[row() for _ in range(size)], row_count=count,
+                          metadata={"subject_to_thresholding": False, "time_zone": "Asia/Taipei"})
         for size, count in pages]
     return g.GoogleGA4Connector(Mock(return_value=client), "123", Mock()), client
+
+
+def test_ga4_paginates_in_explicit_dimension_order_and_accepts_empty_reports():
+    connector, client = _analytics((1, 2), (1, 2), (0, 0))
+    assert len(connector.report(START, END)) == 2
+    assert connector.report(START, END) == []
+    for call in client.run_report.call_args_list:
+        request = RunReportRequest(**call.kwargs["request"])
+        assert [order.dimension.dimension_name for order in request.order_bys] == [
+            "date", "hostName", "sessionDefaultChannelGroup", "sessionSource"]
+        assert all(not order.desc for order in request.order_bys)
+
+
+@pytest.mark.parametrize("pages", [[(3, 3)], [(2, 3), (1, 3)], [(1, 3)] * 3])
+def test_ga4_repeated_dimensions_with_unchanged_row_count_block_channel_totals(monkeypatch, pages):
+    connector, client = _analytics(*pages, (1, 1), sources=["a", "b", "a", "a"])
+    monkeypatch.setattr(server, "get_connectors", lambda *args, **kwargs: (None, connector))
+    result = server.ga4_compare_weeks(END)
+    assert client.run_report.call_count == len(pages) + 1
+    assert result["truncated"] and not result["channels_comparable"]
+    quality = result["data_quality"]["current"]
+    assert not quality["ga4_evaluable"] and quality["truncation_reason"] == "duplicate_dimensions"
+    assert result["channel_sessions"] == {"current": None, "previous": {"Organic Search": 20}}
+    assert len(result["current"]) == 3 - pages[-1][0]
+
+
+@pytest.mark.parametrize("last", ["a", "c"])
+def test_search_pagination_checks_full_keys_even_when_click_counts_change(monkeypatch, last):
+    monkeypatch.setattr(g, "_PAGE_SIZE", 2)
+    client = Mock()
+    controls = [{"keys": [(date.fromisoformat(END) - timedelta(days=i)).isoformat()]}
+                for i in reversed(range(14))]
+    client.searchanalytics.return_value.query.return_value.execute.side_effect = [
+        {"rows": [{"keys": ["same", "a"], "clicks": 3}, {"keys": ["same", "b"], "clicks": 2}]},
+        {"rows": [{"keys": ["same", last], "clicks": 1}]},
+        {"rows": []},
+        *[{"rows": controls[i:i+2]} for i in range(0, 14, 2)],
+        {"rows": []},
+    ]
+    connector = g.GoogleGSCConnector(Mock(return_value=client), "sc-domain:example.org", Mock())
+    monkeypatch.setattr(server, "get_connectors", lambda *args, **kwargs: (connector, None))
+    result = server.gsc_compare_weeks(END)
+    assert result["previous"] == []
+    if last == "c":
+        assert not result["truncated"] and len(result["current"]) == 3
+        assert result["gsc_comparable"]
+        assert all(q["gsc_returned_days"] == 7 for q in result["data_quality"].values())
+    else:
+        assert result["truncated"] and len(result["current"]) == 2
+        assert not result["gsc_comparable"]
+        quality = result["data_quality"]["current"]
+        assert quality["gsc_truncated"] and quality["truncation_reason"] == "duplicate_dimensions"
+
+
+def test_repeated_search_controls_cannot_be_used_for_a_weekly_change():
+    client = Mock()
+    client.searchanalytics.return_value.query.return_value.execute.return_value = {
+        "rows": [{"keys": [START], "clicks": 1}, {"keys": [START], "clicks": 2}]}
+    connector = g.GoogleGSCConnector(Mock(return_value=client), "sc-domain:example.org", Mock())
+    with pytest.raises(ValueError, match="truncated"):
+        connector.query(START, END, ["date"])
 
 
 @pytest.mark.parametrize("data_count,expected_calls,partial", [

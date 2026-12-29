@@ -84,6 +84,25 @@ def _gsc_row(dimensions, row):
             "ctr": clicks / impressions if impressions else 0}
 
 
+def _append_unique_page(result, page, dimensions):
+    """Reject overlapping groups even if the row count or metrics look plausible.
+
+    Index only this page and scan at most seven earlier pages. GSC may reorder
+    tied rows, so an overlap signals trouble but its absence cannot prove a snapshot.
+    """
+    if not page:
+        return True
+
+    def key(row):
+        return tuple(row.get(name) for name in dimensions)
+
+    keys = {key(row) for row in page}
+    if len(keys) != len(page) or any(key(row) in keys for row in result):
+        return False
+    result.extend(page)
+    return True
+
+
 def _search_pages(client, site, body, limit):
     result = []
     deadline = monotonic() + _PAGINATION_SECONDS
@@ -96,7 +115,9 @@ def _search_pages(client, site, body, limit):
         size = min(_PAGE_SIZE, remaining + 1)
         request = {**body, "rowLimit": size, "startRow": len(result)}
         rows = client.searchanalytics().query(siteUrl=site, body=request).execute().get("rows", [])
-        result.extend(_gsc_row(body["dimensions"], row) for row in islice(rows, remaining))
+        page = [_gsc_row(body["dimensions"], row) for row in islice(rows, remaining)]
+        if not _append_unique_page(result, page, body["dimensions"]):
+            return _bundle(result, reason="duplicate_dimensions")
         if len(rows) > remaining:
             return _bundle(result, reason="source_rows")
         if len(rows) < size:
@@ -164,13 +185,13 @@ def _analytics_pages(client, request, limit):
                 or len(result) + len(response.rows) > response.row_count or len(response.rows) > size):
             return _bundle(result, pages, "unstable_count")
         expected = response.row_count
-        result.extend(_ga4_row(dimensions, row) for row in response.rows)
+        page = [_ga4_row(dimensions, row) for row in response.rows]
+        if not _append_unique_page(result, page, dimensions):
+            return _bundle(result, pages, "duplicate_dimensions")
         if len(result) == expected:
             return _bundle(result, pages)
-        if not response.rows:
-            return _bundle(result, pages, "incomplete_page")
-        if len(result) == limit:
-            return _bundle(result, pages, "source_rows")
+        if not page or len(result) == limit:
+            return _bundle(result, pages, "incomplete_page" if not page else "source_rows")
     return _bundle(result, pages, "source_pages")
 
 
@@ -227,5 +248,6 @@ class GoogleGA4Connector(GA4Connector):
         request = {"property": f"properties/{property_id}",
                    "date_ranges": [{"start_date": start_date, "end_date": end_date}],
                    "dimensions": [{"name": name} for name in dimensions],
+                   "order_bys": [{"dimension": {"dimension_name": name}} for name in dimensions],
                    "metrics": [{"name": name} for name in metrics]}
         return _analytics_pages(client, request, limit)
