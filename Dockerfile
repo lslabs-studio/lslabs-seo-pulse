@@ -4,7 +4,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
 
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-dev --extra google --extra hosted --no-install-project
 COPY seo_pulse_mcp ./seo_pulse_mcp
 RUN uv sync --frozen --no-dev --extra google --extra hosted

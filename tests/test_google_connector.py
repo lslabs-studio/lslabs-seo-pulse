@@ -4,15 +4,15 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
 import pytest
-g = pytest.importorskip('seo_pulse_mcp.connectors.google')
-creds = pytest.importorskip('seo_pulse_mcp.connectors.credentials')
+pytest.importorskip('googleapiclient', reason="Install the google extra for the connector suite")
+from seo_pulse_mcp.connectors import credentials as creds, google as g
 
 
 @pytest.fixture(autouse=True)
 def offline(tmp_path, monkeypatch):
     monkeypatch.setenv('SEO_PULSE_TOKEN_DIR', str(tmp_path / 'tokens'))
     monkeypatch.delenv('SEO_PULSE_GOOGLE_CLIENT_SECRET', raising=False)
-    with patch.object(creds.InstalledAppFlow, 'from_client_secrets_file', side_effect=AssertionError('No sign-in')), \
+    with patch('google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file', side_effect=AssertionError('No sign-in')), \
          patch.object(creds, 'Request', side_effect=AssertionError('No network')), \
          patch('socket.socket.connect', side_effect=AssertionError('No network')):
         yield
@@ -70,7 +70,7 @@ def test_explicit_auth(tmp_path, monkeypatch):
     credentials.to_json.return_value = '{}'
     flow = Mock()
     flow.run_local_server.return_value = credentials
-    with patch.object(creds.InstalledAppFlow, 'from_client_secrets_file', return_value=flow) as factory:
+    with patch('google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file', return_value=flow) as factory:
         g.authenticate()
     assert [call.kwargs['scopes'] for call in factory.call_args_list] == [list(g.GSC_SCOPES), list(g.GA4_SCOPES)]
     assert flow.run_local_server.call_count == 2

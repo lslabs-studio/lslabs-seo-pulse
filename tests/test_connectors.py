@@ -18,7 +18,8 @@ def test_fixture_dates_dimensions_filters():
 def test_connector_swap(monkeypatch):
     monkeypatch.delenv('SEO_PULSE_CONNECTOR',raising=False)
     assert isinstance(get_connectors()[0],FixtureGSCConnector)
-    GoogleGSCConnector=pytest.importorskip('seo_pulse_mcp.connectors.google').GoogleGSCConnector
+    pytest.importorskip('googleapiclient', reason="Install the google extra for the connector suite")
+    from seo_pulse_mcp.connectors.google import GoogleGSCConnector
     monkeypatch.setenv('SEO_PULSE_PRODUCTION_HOSTS','lslabs.tw')
     monkeypatch.setenv('SEO_PULSE_CONNECTOR','google')
     gsc,ga4=get_connectors()

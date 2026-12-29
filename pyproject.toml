@@ -1,20 +1,31 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "seo-pulse-mcp"
 version = "0.5.0"
 description = "Read-only website diagnostics using Search Console and Google Analytics"
+readme = "README.md"
 authors = [{name="LS-Labs"}]
 requires-python = ">=3.10"
 license = "MIT"
-dependencies = ["mcp>=1,<2", "anyio", "cryptography", "starlette", "tzdata; sys_platform == 'win32'"]
+dependencies = ["mcp>=1.30,<2", "anyio", "cryptography", "starlette", "tzdata; sys_platform == 'win32'"]
+
+[project.urls]
+Repository = "https://github.com/lslabs-studio/lslabs-seo-pulse"
+Issues = "https://github.com/lslabs-studio/lslabs-seo-pulse/issues"
 
 [project.optional-dependencies]
-test = ["pytest>=8", "ruff==0.17.6"]
-google = ["google-auth", "google-auth-oauthlib", "google-api-python-client", "google-analytics-data"]
-hosted = ["google-cloud-firestore>=2,<3", "httpx", "pydantic", "pyjwt[crypto]", "uvicorn"]
+# OAuth tests exercise real credential objects, with fake transports and a local state store.
+test = [
+    "pytest>=8", "ruff==0.17.6", "httpx", "httpx2", "pydantic", "pyjwt[crypto]", "uvicorn",
+    "google-auth[requests]",
+]
+google = ["google-auth[requests]", "google-auth-oauthlib", "google-api-python-client", "google-analytics-data"]
+hosted = [
+    "seo-pulse-mcp[google]", "google-cloud-firestore>=2,<3", "httpx", "pydantic", "pyjwt[crypto]", "uvicorn",
+]
 
 [project.scripts]
 seo-pulse = "seo_pulse_mcp.server:main"

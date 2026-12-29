@@ -35,7 +35,7 @@ from starlette.responses import HTMLResponse, RedirectResponse
 from . import events
 from .admission import AdmissionUnavailable, state_call
 from .branding import WEBSITE_URL
-from .connectors.credentials import GA4_SCOPES, GSC_SCOPES
+from .connectors.scopes import GA4_SCOPES, GSC_SCOPES
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"

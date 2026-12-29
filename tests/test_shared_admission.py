@@ -3,7 +3,7 @@ from concurrent.futures import ProcessPoolExecutor
 import json
 import multiprocessing
 import sqlite3
-import time
+import threading
 from unittest.mock import Mock
 
 import pytest
@@ -130,18 +130,22 @@ async def test_hosted_cache_hit_does_not_bypass_a_shared_state_outage(tmp_path):
 async def test_timed_out_admission_never_runs_google_after_late_commit(monkeypatch):
     from seo_pulse_mcp import admission
     monkeypatch.setattr(admission, "STATE_TIMEOUT_SECONDS", 0.02)
-    committed = []
+    release = threading.Event()
+    committed = threading.Event()
 
     def slow_admit(*args, **kwargs):
-        time.sleep(0.1)
-        committed.append(True)
+        assert release.wait(timeout=5)
+        committed.set()
         return 1
 
     runtime = ToolRuntime(shared_store=Mock(admit=slow_admit), require_shared=True,
                           per_minute=2, per_day=3, daily_total=4)
     function = Mock()
-    with pytest.raises(AdmissionUnavailable):
-        await runtime.run("fixture", function, {}, Caller("subject", "rt", "a@example.test"))
-    await anyio.sleep(0.15)
-    assert committed == [True]
+    try:
+        with pytest.raises(AdmissionUnavailable):
+            await runtime.run("fixture", function, {}, Caller("subject", "rt", "a@example.test"))
+        assert not committed.is_set()
+    finally:
+        release.set()
+    assert await anyio.to_thread.run_sync(committed.wait, 5)
     function.assert_not_called()
