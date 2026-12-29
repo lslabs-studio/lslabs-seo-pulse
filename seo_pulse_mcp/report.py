@@ -14,7 +14,7 @@ from .hosts import clean_hosts
 from .messages import tr
 from .rules import RULES
 
-GSC_DAILY = ["date", "query", "page"]
+GSC_DETAILS = ["query", "page"]
 BASELINE_WEEKS = 4
 TOP_MOVERS = 10
 
@@ -75,6 +75,12 @@ def read_ga4_report(connector, start, end, settings, production_hosts=None):
     rows, quality = clean_hosts(raw, production_hosts, settings)
     pages = metadata.get("pages", [])
     flags = []
+    if metadata.get("truncated"):
+        quality.update(truncated=True, truncation_reason=metadata.get("truncation_reason") or "source_limit",
+                       excluded_sessions=None, excluded_ratio=None, subdomain_sessions=None, subdomain_hosts=[],
+                       pollution_warning=None, pollution_ratio=None)
+        flags.append(tr("GA4 明細在取數時遭截斷，不列該期總數，請縮短查詢日期。",
+                        "GA4 results were truncated during retrieval. The total is unavailable. Use a shorter range."))
     sample = comparison.sample_dates(connector, settings)
     if comparison.outside_sample(sample, start, end):
         flags.append(comparison.sample_limit(sample))
@@ -139,7 +145,9 @@ def _weekly_sources(connectors, periods, settings, production_hosts):
 
     # Check GSC access first. Each connector is used on just one thread, with
     # the same caller context and at most two source reads per active report.
-    now = gsc.query(*iso(current), GSC_DAILY)
+    # A14 uses independent daily property controls. Group diagnostic rows by
+    # query and page across each week so a daily breakdown never multiplies them.
+    details = {"current": read_gsc_report(gsc, iso(current), GSC_DETAILS)}
     with ThreadPoolExecutor(max_workers=1) as worker:
         def analytics(window):
             return worker.submit(copy_context().run, read_ga4_report, ga4, *iso(window), settings, production_hosts)
@@ -147,13 +155,26 @@ def _weekly_sources(connectors, periods, settings, production_hosts):
         # Finish each pair before starting another. A source failure leaves
         # only its already-issued partner to settle.
         ga4_now = analytics(current)
-        old = gsc.query(*iso(previous), GSC_DAILY)
+        if not details["current"][1].get("truncated"):
+            details["previous"] = read_gsc_report(gsc, iso(previous), GSC_DETAILS)
         ga4_current = ga4_now.result()
         ga4_old = analytics(previous)
         controls = _property_controls(gsc, baseline[0], previous[0], current[0], current[1])
         ga4_previous = ga4_old.result()
-    baseline_rows = gsc.query(*iso(baseline), ["query", "page"])
-    return now, old, controls, baseline_rows, (ga4_current, ga4_previous)
+    # If a weekly set is incomplete, detail comparisons and A8 are already
+    # ineligible. Skip the high-cardinality baseline, never the property controls.
+    if not any(metadata.get("truncated") for _, metadata in details.values()):
+        details["baseline"] = read_gsc_report(gsc, iso(baseline), ["query"])
+    return details, controls, (ga4_current, ga4_previous)
+
+
+def _usable_details(details, scope):
+    partial = {key: metadata for key, (_, metadata) in details.items() if metadata.get("truncated")}
+    if partial:
+        scope.update(truncated=True, truncated_details=partial)
+        if "current" in partial or "previous" in partial:
+            return [], [], []
+    return details["current"][0], details["previous"][0], [] if partial else details["baseline"][0]
 
 
 def _search_scope(controls, current_start, baseline_start):
@@ -189,11 +210,18 @@ def _gsc_gaps(baseline, scope, details):
         not_evaluated.append({"rules": "A1/A2", "reason": tr(
             "本週、上週或前四週的全站控制日期不足，無法確認全站下滑。",
             "Missing dates this week, last week or in the baseline prevent confirming a sitewide decline.")})
-    if not gsc_now:
+    partial = scope.get("truncated_details", {})
+    weekly_cut = "current" in partial or "previous" in partial
+    if partial:
+        reason = tr("GSC 診斷明細在取數時遭截斷，獨立的全站控制列仍照常核對。",
+                    "GSC details were truncated during retrieval. Property totals are checked separately.")
+        warnings.append(reason)
+        not_evaluated.append({"rules": "A3-A9" if weekly_cut else "A8", "reason": reason})
+    if not gsc_now and not weekly_cut:
         not_evaluated.append({"rules": "A3-A6/A8/A9", "reason": tr(
             "本週沒有回傳 GSC 診斷明細，不代表全站零流量。",
             "GSC returned no detail rows this week. Site traffic may still be positive.")})
-    if not gsc_old:
+    if not gsc_old and not weekly_cut:
         not_evaluated.append({"rules": "A3/A4/A7", "reason": tr(
             "上週沒有回傳 GSC 診斷明細，無法建立頁面／查詢的跨期比較。",
             "GSC returned no detail rows last week, so pages and queries cannot be compared.")})
@@ -248,23 +276,29 @@ def build_weekly_report(gsc, ga4, settings, end_date=None, top_n=20, now=None, r
     previous = (end - timedelta(days=13), end - timedelta(days=7))
     baseline_window = (end - timedelta(days=7 * BASELINE_WEEKS + 6), end - timedelta(days=7))
 
-    gsc_now, gsc_old, controls, baseline_rows, ga4_pair = _weekly_sources(
+    details, controls, ga4_pair = _weekly_sources(
         (gsc, ga4), (current, previous, baseline_window), settings, production_hosts)
     site_now, site_old, baseline_site = controls
-    # Baseline is a weekly average of the four weeks before the current one, never their sum.
+    # Only the property controls need a weekly average. A8 checks query membership.
     scope = _search_scope(controls, current[0], baseline_window[0])
+    gsc_now, gsc_old, baseline_rows = _usable_details(details, scope)
     baseline = None
     if baseline_site or baseline_rows:
-        average = lambda rows: [{**r, "clicks": r["clicks"] / BASELINE_WEEKS,
-                                 "impressions": r["impressions"] / BASELINE_WEEKS} for r in rows]
-        baseline = {"gsc": average(baseline_rows),
-                    "gsc_site": average(baseline_site) if scope["baseline_days"] == 7 * BASELINE_WEEKS else []}
+        weekly_average = [{**r, "clicks": r["clicks"] / BASELINE_WEEKS,
+                           "impressions": r["impressions"] / BASELINE_WEEKS} for r in baseline_site]
+        baseline = {"gsc": baseline_rows,
+                    "gsc_truncated": scope.get("truncated", False),
+                    "gsc_site": weekly_average if scope["baseline_days"] == 7 * BASELINE_WEEKS else []}
 
     # Measure data quality on raw rows before anomaly detection rechecks hosts.
     (ga_now, quality_now), (ga_old, quality_old) = ga4_pair
     same_ga4_timezone = bool(quality_now["time_zone"]) and quality_now["time_zone"] == quality_old["time_zone"]
     ga4_status = comparison.analytics_status(ga4_pair[1], ga4_pair[0])
     ga4_evaluable = ga4_status == "comparable"
+    if quality_now.get("truncated"):
+        ga_now = []
+    if quality_old.get("truncated"):
+        ga_old = []
 
     findings = detect_anomalies({"gsc": gsc_now, "gsc_site": site_now, "ga4": ga_now,
                                 "baseline": baseline, "data_quality": quality_now,

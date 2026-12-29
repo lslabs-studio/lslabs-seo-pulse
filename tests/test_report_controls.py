@@ -77,4 +77,4 @@ def test_failed_analytics_stops_later_search_reads():
 
     with pytest.raises(PermissionError, match="lost analytics access"):
         build_weekly_report(gsc, Analytics([]), settings(), end_date="2026-10-11")
-    assert [dims for _, _, dims in gsc.calls] == [["date", "query", "page"]] * 2
+    assert [dims for _, _, dims in gsc.calls] == [["query", "page"]] * 2

@@ -123,6 +123,8 @@ def _partial_details(snapshot):
 
 def _ga4_comparable(current, previous):
     qualities = [(snapshot.get('data_quality') or {}) for snapshot in (current, previous)]
+    if any(q.get('truncated') and not q.get('gsc_truncated') for q in qualities):
+        return False
     current_zone, previous_zone = (quality.get('time_zone') for quality in qualities)
     matching_zones = bool(current_zone) and current_zone == previous_zone
     metadata_verified = matching_zones and all(quality.get('ga4_evaluable') is True for quality in qualities)
@@ -151,12 +153,14 @@ def _site_rules(run, periods, base_site):
 def _detail_rules(run, current, previous, origin):
     rows, old_rows = current.get('gsc', []), previous.get('gsc', [])
     baseline = current.get('baseline')
-    if _partial_details(baseline):
-        baseline = None
+    # A8 is the only rule that inspects historical diagnostic rows. It cares
+    # whether the query appeared, regardless of the page or traffic volume.
+    observed = None
+    if 'gsc' in previous and 'gsc' in (baseline or {}) and not _partial_details(baseline):
+        observed = {r['query'] for r in baseline['gsc'] if 'query' in r}
     thresholds, benchmarks = run.thresholds, run.benchmarks
     for dimension in ('page', 'query'):
         new, old = aggregate(rows, dimension, origin), aggregate(old_rows, dimension, origin)
-        base = aggregate(baseline.get('gsc', []), dimension, origin) if baseline is not None else {}
         for entity in sorted(new.keys() | old.keys()):
             n, o = new.get(entity, {}), old.get(entity, {})
             # Keep one-period observations (including A7/A8), not paired deltas from partial weeks.
@@ -178,7 +182,7 @@ def _detail_rules(run, current, previous, origin):
                 run.emit('A7', entity, _Evidence(None, oi, oi, n, o,
                                                  note=tr('本期查詢明細未回傳；不能據此認定曝光歸零。',
                                                          'This query was absent this period. Its impressions are unknown.')))
-            if n and baseline is not None and entity not in old and entity not in base:
+            if n and observed is not None and entity not in old and entity not in observed:
                 run.emit('A8', entity, _Evidence(ni, None, ni, n, o,
                                                  note=tr('本期明細觀察到此查詢，前期與 baseline 未回傳；不代表首次獲得曝光。',
                                                          'This query appears only in the current results. Its first '

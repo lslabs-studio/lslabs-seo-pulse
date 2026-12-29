@@ -221,6 +221,14 @@ def test_newly_observed_query_has_unknown_previous_value():
     assert new['traffic_impact'] == 0 and new['score'] == 0
 
 
+@pytest.mark.parametrize('absent', ['previous', 'baseline'])
+def test_a8_does_not_treat_an_unrequested_query_window_as_empty(absent):
+    before = {'gsc': [], 'gsc_site': [control()]}
+    now = {'gsc': [row()], 'baseline': deepcopy(before)}
+    (before if absent == 'previous' else now['baseline']).pop('gsc')
+    assert 'A8' not in {f['rule'] for f in detect_anomalies(now, before)}
+
+
 @pytest.mark.parametrize('explicit_zero', [False, True])
 def test_gsc_gap_is_control_based_low_priority_observation(explicit_zero):
     controls = [control(day='2026-10-01'), control(day='2026-10-03')]
@@ -319,6 +327,15 @@ def test_incomplete_ga4_quality_is_not_verified(quality):
 def test_explicit_caller_verification_allows_ga4_comparison_without_metadata():
     now = {'ga4': [ga(20)], 'ga4_evaluable': True}
     old = {'ga4': [ga(100)], 'ga4_evaluable': True}
+    assert 'A10' in {f['rule'] for f in detect_anomalies(now, old)}
+
+
+def test_known_analytics_cutoff_cannot_be_overridden_by_caller_verification():
+    now, old = case('A10')
+    now['data_quality']['truncated'] = now['ga4_evaluable'] = old['ga4_evaluable'] = True
+    assert 'A10' not in {f['rule'] for f in detect_anomalies(now, old)}
+    # An independent diagnosis cutoff must not suppress valid GA4 results.
+    now['data_quality']['gsc_truncated'] = True
     assert 'A10' in {f['rule'] for f in detect_anomalies(now, old)}
 
 

@@ -176,6 +176,8 @@ def _quality(report):
     if report.get("data_scope"):
         lines.extend(_scope_notes(report["data_scope"]))
     q_now, q_old = report["data_quality"]["current"], report["data_quality"]["previous"]
+    if q_now.get("truncated") or q_old.get("truncated"):
+        return lines
     lines.append(tr("- GA4 排除 sessions：本週 {}（{:.1%}），上週 {}（{:.1%}）。",
                     "- The GA4 host filter excluded {} sessions ({:.1%}) this week and {} ({:.1%}) last week.").format(
         _number(q_now["excluded_sessions"]), q_now["excluded_ratio"],

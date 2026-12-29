@@ -40,7 +40,8 @@ def detail(source, data, include_metadata, periods=1):
     """Keep the legacy list contract without silently returning partial data."""
     rows, quality = data
     shown, reason = _preview(rows, periods)
-    reason = quality.get('truncation_reason') or reason
+    if quality.get('truncated'):
+        reason = quality.get('truncation_reason') or 'source_limit'
     if reason and not include_metadata:
         if source == 'gsc':
             raise ValueError(tr("GSC 明細超過上限。請縮短日期、加上 filters，或用 gsc_compare_weeks 取得每週預覽。",

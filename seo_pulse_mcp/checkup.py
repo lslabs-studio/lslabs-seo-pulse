@@ -69,6 +69,11 @@ def _ga4_scope(result, ga4, settings, sample_dates):
         result["scope"]["sample_dates"] = sample_dates
     if zones[0] != zones[1]:
         result["limits"].append(tr("兩期的 GA4 時區不一致。", "GA4 time zones differ between periods."))
+    if old_quality.get("truncated") or new_quality.get("truncated"):
+        incomplete = {p: q["truncation_reason"] for p, q in (("previous", old_quality), ("current", new_quality))
+                      if q.get("truncated")}
+        result["scope"].update(truncated=True, truncated_periods=incomplete)
+        return [] if "previous" in incomplete else older, [] if "current" in incomplete else newer
     if old_quality["excluded_sessions"] or new_quality["excluded_sessions"]:
         result["limits"].append(tr(
             '已排除所選網域以外的造訪，前期 {} 次、本期 {} 次。請確認要計入的正式網域。',
