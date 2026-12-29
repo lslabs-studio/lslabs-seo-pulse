@@ -12,7 +12,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from .caller import Caller, current_caller
 from .connectors import get_connectors, google_adapter
-from .connectors.fixture import FixtureGSCConnector
+from .connectors.fixture import FixtureGA4Connector, FixtureGSCConnector
 from . import payload
 from .anomalies import detect_anomalies as calculate_anomalies
 
@@ -22,7 +22,8 @@ from .messages import language, tr
 from .checkup import build_checkup
 from .render import render_markdown
 from .report import build_weekly_report, read_ga4_report, read_gsc_report
-from .resources import validate_site_url, validate_property_id, resolve_production_hosts, resolve_report_settings
+from .resources import (check_sample_target, validate_site_url, validate_property_id,
+                        resolve_production_hosts, resolve_report_settings)
 from .runtime import ToolRuntime
 from .settings import load_settings
 
@@ -107,7 +108,10 @@ def _search_connector(site_url):
     _require(site_url, NEED_SITE)
     settings = load_settings()
     hosts = resolve_production_hosts(None, site_url, settings)
-    return get_connectors(settings, site_url=site_url, production_hosts=hosts)[0]
+    gsc, _ = get_connectors(settings, site_url=site_url, production_hosts=hosts)
+    if isinstance(gsc, FixtureGSCConnector):
+        check_sample_target(site_url)
+    return gsc
 
 
 @_tool("查詢 GSC 數據")
@@ -134,7 +138,12 @@ def _ga4_request(property_id, production_hosts, site_url):
     site_url = validate_site_url(site_url)
     _require(property_id, NEED_PROPERTY)
     _require(production_hosts or site_url, NEED_HOSTS)
-    return property_id, resolve_report_settings(load_settings(), site_url, production_hosts)
+    settings = resolve_report_settings(load_settings(), site_url, production_hosts)
+    _, connector = get_connectors(settings, property_id=property_id, production_hosts=settings.production_hosts)
+    if isinstance(connector, FixtureGA4Connector):
+        check_sample_target(site_url, property_id, production_hosts)
+        settings = load_settings({})
+    return connector, settings
 
 
 @_tool("查詢 GA4 報表")
@@ -153,11 +162,12 @@ def ga4_report(start_date: str, end_date: str, property_id: str | None = None,
     Up to 200 filtered rows, fewer for long values. Oversized lists fail explicitly.
     With include_metadata=true, never sum a truncated preview or use it for alerts.
     """
-    property_id, settings = _ga4_request(property_id, production_hosts, site_url)
-    hosts = settings.production_hosts
-    _, ga4 = get_connectors(settings, property_id=property_id, production_hosts=hosts)
-    data = read_ga4_report(ga4, start_date, end_date, settings, hosts)
-    return payload.detail("ga4", data, include_metadata)
+    ga4, settings = _ga4_request(property_id, production_hosts, site_url)
+    data = read_ga4_report(ga4, start_date, end_date, settings, settings.production_hosts)
+    result = payload.detail("ga4", data, include_metadata)
+    if include_metadata:
+        result["fixture"] = isinstance(ga4, FixtureGA4Connector)
+    return result
 
 
 def week_ranges(end_date):
@@ -182,7 +192,12 @@ def gsc_compare_weeks(end_date: str, dimensions: list[str] | None = None,
     dims = dimensions if dimensions is not None else ["query", "page"]
     current = read_gsc_report(gsc, (start, end), dims, filters, max_rows=payload.MAX_ROWS // 2)
     previous = read_gsc_report(gsc, (prior_start, prior_end), dims, filters, max_rows=payload.MAX_ROWS // 2)
-    return payload.comparison("gsc", current, previous)
+    result = payload.comparison("gsc", current, previous)
+    result["fixture"] = isinstance(gsc, FixtureGSCConnector)
+    controls = None
+    if not result["truncated"] and (dims != ["date"] or filters):
+        controls = read_gsc_report(gsc, (prior_start, end), ["date"], max_rows=14)
+    return payload.search_coverage(result, start, controls)
 
 
 @_tool("比較 GA4 週對週")
@@ -196,13 +211,12 @@ def ga4_compare_weeks(end_date: str, property_id: str | None = None,
     property_id、production_hosts、site_url：選填，用法與 ga4_report 相同。
     data_quality 保留每期 Google 品質 metadata；日期依各期 GA4 資源時區。
     """
-    property_id, settings = _ga4_request(property_id, production_hosts, site_url)
+    connector, settings = _ga4_request(property_id, production_hosts, site_url)
     hosts = settings.production_hosts
     start, end, prior_start, prior_end = week_ranges(end_date)
-    _, connector = get_connectors(settings, property_id=property_id, production_hosts=hosts)
     current = read_ga4_report(connector, start, end, settings, hosts)
     previous = read_ga4_report(connector, prior_start, prior_end, settings, hosts)
-    return payload.comparison("ga4", current, previous)
+    return {**payload.comparison("ga4", current, previous), "fixture": isinstance(connector, FixtureGA4Connector)}
 
 
 @_tool("偵測異常")

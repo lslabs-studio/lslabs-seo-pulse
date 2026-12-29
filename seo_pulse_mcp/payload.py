@@ -1,7 +1,8 @@
 """Bound the data passed to MCP, independently of how much Google returned."""
 import json
+from datetime import date
 
-from .comparison import analytics_status
+from .comparison import analytics_status, search_scope
 from .ga4_metrics import channel_sessions
 from .messages import tr
 
@@ -76,3 +77,21 @@ def comparison(source, current, previous):
             for period, (rows, quality) in [('current', current), ('previous', previous)]
         }
     return payload
+
+
+def search_coverage(result, start, controls=None):
+    """Coverage comes from the property, even when comparing filtered details."""
+    if controls is None:
+        previous, current = result["previous"], result["current"]
+        limited = result["truncated"]
+    else:
+        previous = current = controls[0]
+        limited = controls[1].get("truncated", False)
+    scope = None if limited else search_scope(previous, current, date.fromisoformat(start), 7)
+    comparable = scope is not None and scope["status"] == "comparable" and not result["truncated"]
+    result["gsc_comparable"] = comparable
+    for period, quality in result["data_quality"].items():
+        quality.update(gsc_comparable=comparable,
+                       gsc_returned_days=scope["returned_days"][period] if scope else None,
+                       gsc_missing_dates=scope["missing_dates"][period] if scope else None)
+    return result

@@ -27,7 +27,7 @@ def test_site_list_uses_original_site_url_and_preserves_fake_marker(monkeypatch,
     site, = server.list_sites()
     assert site["fake"] and "site_url" not in site
     weeks = server.gsc_compare_weeks("2026-10-11", dimensions=["date"], site_url=site["siteUrl"])
-    assert "fixture" not in weeks and sum(row["clicks"] for row in weeks["current"]) == 28
+    assert weeks["fixture"] and sum(row["clicks"] for row in weeks["current"]) == 28
     for guide in weekly_guides(tmp_path):
         assert "siteUrl" in guide and "site_url" in guide
         assert "fake" in guide and "fixture" in guide

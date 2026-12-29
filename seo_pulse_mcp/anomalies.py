@@ -120,6 +120,12 @@ def _partial_details(snapshot):
     return snap.get('gsc_truncated') or (snap.get('data_quality') or {}).get('gsc_truncated')
 
 
+def _can_compare_search(current, previous):
+    return all(period.get('gsc_comparable') is not False
+               and (period.get('data_quality') or {}).get('gsc_comparable') is not False
+               for period in (current, previous))
+
+
 def _ga4_comparable(current, previous):
     qualities = [(snapshot.get('data_quality') or {}) for snapshot in (current, previous)]
     if any(q.get('truncated') and not q.get('gsc_truncated') for q in qualities):
@@ -281,7 +287,8 @@ def detect_anomalies(current, previous, rules=None, settings=None):
     site_rows, old_site_rows = _control_rows(current), _control_rows(previous)
     site = aggregate(site_rows).get('site', {})
     old_site = aggregate(old_site_rows).get('site', {})
-    if current.get('gsc_comparable') is False:
+    if not _can_compare_search(current, previous):
+        current = {**current, 'gsc_comparable': False}
         # Keep raw dates for A14, but don't use partial GSC totals for A1/A2/A13.
         site, old_site = {}, {}
     base_site = aggregate(_control_rows(baseline)).get('site', {})
