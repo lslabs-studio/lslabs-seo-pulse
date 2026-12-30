@@ -99,14 +99,16 @@ def test_hosted_calls_require_explicit_site_and_property(monkeypatch):
 
 def test_ga4_tools_derive_hosts_from_site_url(monkeypatch):
     calls = []
+    analytics = Mock(spec=["report"], report=Mock(return_value=[]))
 
     def fake(settings=None, **kwargs):
         calls.append(kwargs)
-        return Mock(), Mock(report=Mock(return_value=[]))
+        return Mock(), analytics
 
     monkeypatch.setattr(server, "get_connectors", fake)
     server.ga4_report("2026-01-01", "2026-01-02", property_id="123", site_url="sc-domain:example.org")
     assert calls[-1]["production_hosts"] == ("example.org", "www.example.org")
+    analytics.report.assert_called_once_with("2026-01-01", "2026-01-02")
 
 
 def test_list_ga4_properties_fixture():

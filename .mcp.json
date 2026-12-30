@@ -6,10 +6,12 @@
         "run",
         "--project",
         "${CLAUDE_PLUGIN_ROOT}",
+        "--locked",
         "--extra",
         "google",
         "--quiet",
         "python",
+        "-I",
         "-m",
         "seo_pulse_mcp.server"
       ]

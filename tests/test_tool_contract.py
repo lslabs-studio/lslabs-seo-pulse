@@ -52,7 +52,9 @@ def _committed():
     return json.loads((ROOT / "tool-contract.json").read_text(encoding="utf-8"))
 
 
-def test_live_contract_matches_committed():
+@pytest.mark.parametrize("language", ["zh-TW", "en"])
+def test_live_contract_matches_committed(monkeypatch, language):
+    monkeypatch.setenv("SEO_PULSE_LANGUAGE", language)
     live = gen.build_contract()
     committed = _committed()
     if live != committed:
@@ -78,7 +80,7 @@ def test_stored_hashes_are_self_consistent():
             }
         ), tool["name"]
         expected_hints = {"readOnlyHint": True, "destructiveHint": False,
-                          "idempotentHint": True, "openWorldHint": False}
+                          "idempotentHint": True, "openWorldHint": tool["name"] != "detect_anomalies"}
         for hint, value in expected_hints.items():
             assert tool["annotations"][hint] is value, tool["name"]
         assert tool["title"]
@@ -100,10 +102,11 @@ def test_plugin_manifests_sanity():
         json.loads(path.read_text(encoding="utf-8"))
 
     mcp_cfg = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
-    assert mcp_cfg["mcpServers"]["seo-pulse"]["args"][-3:] == ["python", "-m", "seo_pulse_mcp.server"]
+    assert mcp_cfg["mcpServers"]["seo-pulse"]["args"][-4:] == ["python", "-I", "-m", "seo_pulse_mcp.server"]
 
     for path in MANIFESTS:
         manifest = json.loads(path.read_text(encoding="utf-8"))
+        assert manifest["repository"] == "https://github.com/lslabs-studio/lslabs-seo-pulse"
         for key in ("skills", "mcpServers"):
             if key in manifest:
                 assert (ROOT / manifest[key]).exists(), f"{path.parent.name}: {key}"

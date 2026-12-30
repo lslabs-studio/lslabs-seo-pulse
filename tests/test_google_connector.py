@@ -4,15 +4,15 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
 import pytest
-g = pytest.importorskip('seo_pulse_mcp.connectors.google')
-creds = pytest.importorskip('seo_pulse_mcp.connectors.credentials')
+pytest.importorskip('googleapiclient', reason="Install the google extra for the connector suite")
+from seo_pulse_mcp.connectors import credentials as creds, google as g
 
 
 @pytest.fixture(autouse=True)
 def offline(tmp_path, monkeypatch):
     monkeypatch.setenv('SEO_PULSE_TOKEN_DIR', str(tmp_path / 'tokens'))
     monkeypatch.delenv('SEO_PULSE_GOOGLE_CLIENT_SECRET', raising=False)
-    with patch.object(creds.InstalledAppFlow, 'from_client_secrets_file', side_effect=AssertionError('No sign-in')), \
+    with patch('google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file', side_effect=AssertionError('No sign-in')), \
          patch.object(creds, 'Request', side_effect=AssertionError('No network')), \
          patch('socket.socket.connect', side_effect=AssertionError('No network')):
         yield
@@ -70,7 +70,7 @@ def test_explicit_auth(tmp_path, monkeypatch):
     credentials.to_json.return_value = '{}'
     flow = Mock()
     flow.run_local_server.return_value = credentials
-    with patch.object(creds.InstalledAppFlow, 'from_client_secrets_file', return_value=flow) as factory:
+    with patch('google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file', return_value=flow) as factory:
         g.authenticate()
     assert [call.kwargs['scopes'] for call in factory.call_args_list] == [list(g.GSC_SCOPES), list(g.GA4_SCOPES)]
     assert flow.run_local_server.call_count == 2
@@ -81,7 +81,8 @@ def test_gsc_mapping_paging():
     factory.return_value = client
     raw = {'keys': ['term'], 'clicks': 2, 'impressions': 10, 'position': 4, 'ctr': 99}
     client.searchanalytics.return_value.query.return_value.execute.side_effect = [
-        {'rows': [raw] * 25000}, {'rows': [{**raw, 'impressions': 0}]}]
+        {'rows': [raw] + [{**raw, 'keys': [f'term-{i}']} for i in range(1, 25000)]},
+        {'rows': [{**raw, 'keys': ['last'], 'impressions': 0}]}]
     client.sites.return_value.list.return_value.execute.return_value = {
         'siteEntry': [{'siteUrl': 'sc-domain:example.com', 'permissionLevel': 'siteOwner'}]}
     connector = g.GoogleGSCConnector(factory, 'sc-domain:example.com')
@@ -133,19 +134,19 @@ def test_gsc_control_request_uses_property_aggregation_and_final_web_data():
 def test_ga4_metadata_keeps_quality_from_every_page():
     from google.analytics.data_v1beta.types import RunReportResponse
 
-    def response(metadata):
+    def response(day, metadata):
         return RunReportResponse(
             rows=[{'dimension_values': [{'value': v} for v in
-                                       ['20260101', 'example.com', 'Organic Search', 'google']],
+                                       [day, 'example.com', 'Organic Search', 'google']],
                    'metric_values': [{'value': '12'}, {'value': '1.5'}]}],
             row_count=2, metadata=metadata)
 
     client = Mock()
     client.run_report.side_effect = [
-        response({'sampling_metadatas': [{'samples_read_count': 40, 'sampling_space_size': 100}],
-                  'time_zone': 'Asia/Taipei', 'subject_to_thresholding': False}),
-        response({'data_loss_from_other_row': True, 'subject_to_thresholding': True,
-                  'time_zone': 'Asia/Taipei'})]
+        response('20260101', {'sampling_metadatas': [{'samples_read_count': 40, 'sampling_space_size': 100}],
+                              'time_zone': 'Asia/Taipei', 'subject_to_thresholding': False}),
+        response('20260102', {'data_loss_from_other_row': True, 'subject_to_thresholding': True,
+                              'time_zone': 'Asia/Taipei'})]
     with patch.object(creds, '_credentials', return_value='credentials'):
         result = g.GoogleGA4Connector(Mock(return_value=client), '123').report_with_metadata(
             '2026-01-01', '2026-01-02')
@@ -186,12 +187,13 @@ def test_ga4_partial_metadata_keeps_known_pages_and_marks_unavailable():
     from google.analytics.data_v1beta.types import RunReportResponse
 
     client = Mock()
-    row = {'dimension_values': [{'value': v} for v in
-                               ['20260101', 'example.com', 'Organic Search', 'google']],
-           'metric_values': [{'value': '12'}, {'value': '1.5'}]}
+    def row(day):
+        return {'dimension_values': [{'value': v} for v in [day, 'example.com', 'Organic Search', 'google']],
+                'metric_values': [{'value': '12'}, {'value': '1.5'}]}
+
     client.run_report.side_effect = [
-        RunReportResponse(rows=[row], row_count=2, metadata={'data_loss_from_other_row': True}),
-        RunReportResponse(rows=[row], row_count=2)]
+        RunReportResponse(rows=[row('20260101')], row_count=2, metadata={'data_loss_from_other_row': True}),
+        RunReportResponse(rows=[row('20260102')], row_count=2)]
     with patch.object(creds, '_credentials', return_value='credentials'):
         result = g.GoogleGA4Connector(Mock(return_value=client), '123').report_with_metadata(
             '2026-01-01', '2026-01-02')

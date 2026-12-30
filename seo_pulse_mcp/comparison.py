@@ -2,6 +2,7 @@
 from datetime import timedelta
 
 from .connectors.fixture import FixtureGA4Connector
+from .messages import tr
 
 
 def missing_dates(rows, start, days):
@@ -36,8 +37,8 @@ def outside_sample(sample, start, end):
 
 
 def sample_limit(sample):
-    return (f'GA4 示範資料僅涵蓋 {sample["start"]} 至 {sample["end"]}，'
-            '超出樣本日期的資料未知。')
+    return tr('GA4 示範資料僅涵蓋 {start} 至 {end}，超出樣本日期的資料未知。',
+              'GA4 sample data covers {start} to {end}. Values outside this range are unknown.').format(**sample)
 
 
 def analytics_status(older, newer):

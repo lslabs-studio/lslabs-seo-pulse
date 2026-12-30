@@ -11,6 +11,7 @@ import re
 from dataclasses import replace
 from urllib.parse import urlparse
 
+from .messages import tr
 from .settings import _host_list
 
 
@@ -80,6 +81,18 @@ def normalize_production_hosts(value):
         return None
     text = value if isinstance(value, str) else ",".join(value)
     return _host_list(text)
+
+
+def check_sample_target(site_url, property_id=None, production_hosts=None):
+    """Plain lists cannot carry the report's warning about an ignored property."""
+    hosts = normalize_production_hosts(production_hosts)
+    if (site_url not in {None, "https://example.com/", "https://example.com", "sc-domain:example.com"}
+            or property_id not in {None, "123456789"}
+            or hosts is not None and set(hosts) not in ({"example.com"}, {"example.com", "www.example.com"})):
+        raise ValueError(tr(
+            "目前只連到 example.com 的示範資料。請省略資源參數，或設定 Google 唯讀連線後查詢自己的網站。",
+            "Only sample data for example.com is available. Omit the resource arguments or connect a real Google account.",
+        ))
 
 
 def resolve_production_hosts(production_hosts, site_url, settings):

@@ -22,10 +22,9 @@ from pathlib import Path
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
 
-GSC_SCOPES = ("https://www.googleapis.com/auth/webmasters.readonly",)
-GA4_SCOPES = ("https://www.googleapis.com/auth/analytics.readonly",)
+from .scopes import GA4_SCOPES, GSC_SCOPES
+
 AUTH_REQUIRED = "Google 授權無效或尚未設定，請先執行 seo-pulse auth。"
 REMOTE_AUTH_REQUIRED = "Google 授權已失效或被撤銷，請在 AI App 中移除 SEO Pulse 連線後重新連線。"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
@@ -69,6 +68,8 @@ def _credentials(service, *, interactive=False):
     secret = os.environ.get("SEO_PULSE_GOOGLE_CLIENT_SECRET")
     if not secret or not Path(secret).expanduser().is_file():
         raise RuntimeError("請設定 SEO_PULSE_GOOGLE_CLIENT_SECRET，指向 repo 外的 OAuth Desktop client_secret JSON 檔案。")
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
     flow = InstalledAppFlow.from_client_secrets_file(str(Path(secret).expanduser()), scopes=list(scopes))
     credentials = flow.run_local_server(port=0, access_type="offline", prompt="consent")
     _save_token(path, credentials)

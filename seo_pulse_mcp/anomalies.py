@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from .ga4_metrics import ai_sessions, key_events, organic_sessions
 from .hosts import clean_hosts
+from .messages import tr
 from .rules import RULES
 from .settings import load_settings
 
@@ -51,7 +52,17 @@ class _Evidence:
     old_stats: dict | None = None
     scope: str | None = None
     note: str | None = None
-    observation: bool = False
+    metric_delta: float | None = None
+
+    def impact(self):
+        if self.metric_delta is not None:
+            return self.metric_delta
+        if not self.new_stats or not self.old_stats:
+            return None
+        # GSC uses clicks, or impressions / 10 when neither period has clicks.
+        metric = 'clicks' if self.new_stats.get('clicks') or self.old_stats.get('clicks') else 'impressions'
+        delta = abs(self.new_stats.get(metric, 0) - self.old_stats.get(metric, 0))
+        return delta if metric == 'clicks' else delta / 10
 
 
 @dataclass
@@ -79,24 +90,21 @@ class _Evaluation:
         now, old, volume = evidence.now, evidence.old, evidence.volume
         if volume < mins[rule]:
             return
-        comparable = now is not None and old is not None and not evidence.observation
-        impact_known = comparable and bool(evidence.new_stats) and bool(evidence.old_stats)
-        new_stats, old_stats = evidence.new_stats or {}, evidence.old_stats or {}
-        # Click difference; if neither period has clicks, use impressions / 10.
-        delta = abs(new_stats.get('clicks', 0) - old_stats.get('clicks', 0)) if impact_known else 0
-        if impact_known and not (new_stats.get('clicks', 0) or old_stats.get('clicks', 0)):
-            delta = abs(new_stats.get('impressions', 0) - old_stats.get('impressions', 0)) / 10
+        comparable = now is not None and old is not None
+        delta = evidence.impact() if comparable else None
         minimum = mins[rule]
         confidence = 1.0 if volume >= minimum * 3 else .8 if volume >= minimum * 1.5 else .6
         weight = {'high': 3, 'medium': 2, 'low': 1, 'info': .5}[severity[rule]]
         findings.append(dict(rule=rule, entity=entity, severity=severity[rule], current=now,
                              previous=old, change_pct=(now / old - 1) * 100 if comparable and old else None,
-                             traffic_impact=delta, confidence=confidence,
-                             score=weight * (math.log10(1 + delta) + 1) * confidence if impact_known else 0,
+                             traffic_impact=delta if delta is not None else 0, confidence=confidence,
+                             score=weight * (math.log10(1 + delta) + 1) * confidence if delta is not None else 0,
                              scope=evidence.scope or ('returned_details' if rule in ('A3','A4','A5','A6','A7','A8','A9')
                                                       else 'property_control' if rule in ('A1','A2') else 'filtered_ga4'),
-                             possible_cause='需人工確認內容、搜尋需求或追蹤設定',
-                             recommendation='檢查對應頁面／查詢及資料來源後提出修正建議'))
+                             possible_cause=tr('需人工確認內容、搜尋需求或追蹤設定',
+                                               'Review the content, search demand and tracking settings.'),
+                             recommendation=tr('檢查對應頁面／查詢及資料來源後提出修正建議',
+                                               'Check the page, query and data source before suggesting a change.')))
         if evidence.note:
             findings[-1]['evidence_note'] = evidence.note
 
@@ -107,8 +115,21 @@ def _control_rows(snapshot):
     return controls if all('page' not in r and 'query' not in r for r in controls) else []
 
 
+def _partial_details(snapshot):
+    snap = snapshot or {}
+    return snap.get('gsc_truncated') or (snap.get('data_quality') or {}).get('gsc_truncated')
+
+
+def _can_compare_search(current, previous):
+    return all(period.get('gsc_comparable') is not False
+               and (period.get('data_quality') or {}).get('gsc_comparable') is not False
+               for period in (current, previous))
+
+
 def _ga4_comparable(current, previous):
     qualities = [(snapshot.get('data_quality') or {}) for snapshot in (current, previous)]
+    if any(q.get('truncated') and not q.get('gsc_truncated') for q in qualities):
+        return False
     current_zone, previous_zone = (quality.get('time_zone') for quality in qualities)
     matching_zones = bool(current_zone) and current_zone == previous_zone
     metadata_verified = matching_zones and all(quality.get('ga4_evaluable') is True for quality in qualities)
@@ -137,10 +158,14 @@ def _site_rules(run, periods, base_site):
 def _detail_rules(run, current, previous, origin):
     rows, old_rows = current.get('gsc', []), previous.get('gsc', [])
     baseline = current.get('baseline')
+    # A8 is the only rule that inspects historical diagnostic rows. It cares
+    # whether the query appeared, regardless of the page or traffic volume.
+    observed = None
+    if 'gsc' in previous and 'gsc' in (baseline or {}) and not _partial_details(baseline):
+        observed = {r['query'] for r in baseline['gsc'] if 'query' in r}
     thresholds, benchmarks = run.thresholds, run.benchmarks
     for dimension in ('page', 'query'):
         new, old = aggregate(rows, dimension, origin), aggregate(old_rows, dimension, origin)
-        base = aggregate(baseline.get('gsc', []), dimension, origin) if baseline is not None else {}
         for entity in sorted(new.keys() | old.keys()):
             n, o = new.get(entity, {}), old.get(entity, {})
             # Keep one-period observations (including A7/A8), not paired deltas from partial weeks.
@@ -160,10 +185,13 @@ def _detail_rules(run, current, previous, origin):
             if 11 <= pos <= 20: run.emit('A6', entity, _Evidence(pos, o.get('position'), ni, n, o))
             if not n and o:
                 run.emit('A7', entity, _Evidence(None, oi, oi, n, o,
-                                                 note='本期查詢明細未回傳；不能據此認定曝光歸零。'))
-            if n and baseline is not None and entity not in old and entity not in base:
+                                                 note=tr('本期查詢明細未回傳；不能據此認定曝光歸零。',
+                                                         'This query was absent this period. Its impressions are unknown.')))
+            if n and observed is not None and entity not in old and entity not in observed:
                 run.emit('A8', entity, _Evidence(ni, None, ni, n, o,
-                                                 note='本期明細觀察到此查詢，前期與 baseline 未回傳；不代表首次獲得曝光。'))
+                                                 note=tr('本期明細觀察到此查詢，前期與 baseline 未回傳；不代表首次獲得曝光。',
+                                                         'This query appears only in the current results. Its first '
+                                                         'impression may predate the previous and baseline periods.')))
 
 
 def _noncanonical_rule(run, rows, origin):
@@ -178,7 +206,8 @@ def _noncanonical_rule(run, rows, origin):
     for page, values in sorted(bad.items()):
         n = aggregate(values)['site']
         run.emit('A9', page, _Evidence(n['impressions'], None, n['impressions'], n,
-                                       note='本期回傳明細中觀察到非正式網址，未建立跨期比較。'))
+                                       note=tr('本期回傳明細中觀察到非正式網址，未建立跨期比較。',
+                                               'A noncanonical URL appeared this period. No comparison was made.')))
 
 
 def _ga4_rules(run, periods):
@@ -188,20 +217,25 @@ def _ga4_rules(run, periods):
         if not periods.ga_evaluable or not ga or not old_ga:
             continue
         n, o = count(ga), count(old_ga)
+        if n is None or o is None:
+            continue
         trigger = _drop(n, o, thresholds[rule]) if rule != 'A12' else (o == 0 and n > 0 or o > 0 and abs(n-o) + 1e-12 >= o * thresholds[rule])
-        if trigger: run.emit(rule, 'site', _Evidence(n, o, max(n,o) if rule == 'A12' else o, periods.site, periods.old_site))
+        if trigger:
+            run.emit(rule, 'site', _Evidence(n, o, max(n, o) if rule == 'A12' else o, metric_delta=abs(n - o)))
 
 
 def _cross_source_rule(run, periods, current):
     site, old_site, ga = periods.site, periods.old_site, periods.ga
     mins, thresholds = run.mins, run.thresholds
     clicks, sessions = site.get('clicks', 0), organic_sessions(ga, source='google')
-    if (periods.ga_evaluable and ga and site and old_site and current.get('cross_source_comparable') is True
+    if (periods.ga_evaluable and sessions is not None and site and old_site and current.get('cross_source_comparable') is True
             and clicks >= mins['A13'] and sessions >= mins['A13'] and abs(clicks-sessions) > clicks * thresholds['A13']):
         run.emit('A13', 'Google organic vs GSC', _Evidence(
             sessions, clicks, min(clicks,sessions), site, old_site,
             scope='explicit_cross_source_comparison',
-            note='呼叫端明確確認期間、時區與網站範圍可比較；點擊與 sessions 仍是不同指標。'))
+            note=tr('呼叫端明確確認期間、時區與網站範圍可比較；點擊與 sessions 仍是不同指標。',
+                    'The caller confirmed matching periods, time zones and site scope. '
+                    'Clicks and sessions still measure different things.')))
 
 
 def _daily_gap_rule(run, site_rows, ga_rows):
@@ -213,11 +247,16 @@ def _daily_gap_rule(run, site_rows, ga_rows):
                 daily[day] = daily.get(day, 0) + row.get(metric, 0)
         for day in sorted(daily):
             middle = day + timedelta(days=1)
-            if daily[day] > 0 and daily.get(day + timedelta(days=2), 0) > 0 and daily.get(middle, 0) == 0:
+            following = middle + timedelta(days=1)
+            if daily[day] > 0 and daily.get(following, 0) > 0 and daily.get(middle, 0) == 0:
+                label = tr('曝光', 'impressions') if source == 'gsc' else tr('工作階段', 'sessions')
                 run.emit('A14', f'{source}:{middle}', _Evidence(
-                    daily.get(middle), daily[day], 0,
-                    scope='property_control' if source == 'gsc' else 'filtered_ga4', observation=True,
-                    note='此日無回傳或為零，前後日有觀測；不能據此判定資料缺漏或追蹤故障。'))
+                    daily.get(middle), None, 0,
+                    scope='property_control' if source == 'gsc' else 'filtered_ga4',
+                    note=tr(f'{day} 和 {following} 的{label}分別為 {daily[day]:,} 和 {daily[following]:,}。'
+                            '中間一天未回傳或為零，無法判定資料缺漏或追蹤故障。',
+                            f'There were {daily[day]:,} {label} on {day} and {daily[following]:,} on {following}. '
+                            'A missing row or zero between them cannot confirm data loss or a tracking failure.')))
 
 
 def _ranked(findings, quality):
@@ -248,15 +287,17 @@ def detect_anomalies(current, previous, rules=None, settings=None):
     site_rows, old_site_rows = _control_rows(current), _control_rows(previous)
     site = aggregate(site_rows).get('site', {})
     old_site = aggregate(old_site_rows).get('site', {})
-    if current.get('gsc_comparable') is False:
-        # Keep raw dates for A14, but don't use partial totals for A1/A2 or GA4 ranking.
+    if not _can_compare_search(current, previous):
+        current = {**current, 'gsc_comparable': False}
+        # Keep raw dates for A14, but don't use partial GSC totals for A1/A2/A13.
         site, old_site = {}, {}
     base_site = aggregate(_control_rows(baseline)).get('site', {})
     periods = _Periods(site, old_site, ga, old_ga, _ga4_comparable(current, previous))
     run = _Evaluation(cfg, mins, thresholds, benchmarks)
     _site_rules(run, periods, base_site)
-    _detail_rules(run, current, previous, origin)
-    _noncanonical_rule(run, current.get('gsc', []), origin)
+    if not _partial_details(current) and not _partial_details(previous):
+        _detail_rules(run, current, previous, origin)
+        _noncanonical_rule(run, current.get('gsc', []), origin)
     _ga4_rules(run, periods)
     _cross_source_rule(run, periods, current)
     _daily_gap_rule(run, site_rows, ga if periods.ga_evaluable else [])

@@ -26,12 +26,13 @@ from seo_pulse_mcp.runtime import ToolRuntime
 REPORT = {"end_date": "2026-10-11", "site_url": "sc-domain:example.com", "property_id": "123456789"}
 WORKFLOWS = ("cold_weekly", "three_retries", "cached_weekly", "select_then_check", "empty_weekly")
 DELAYS = {"query": 0.015, "report_with_metadata": 0.015, "list_sites": 0.015, "list_properties": 0.015}
-# Five findings in this fixture have a traffic impact of 42. Windows and Linux
-# libm differ by one ULP in their unweighted score. The 14-day fixture supports
-# weekly changes but no 28-day baseline. Compare every byte for the local libm.
+# Three GSC findings have impact 42, A10 has 140 and A11 has 7. Windows and Linux
+# libm differ by one ULP for the GSC scores. The 14-day fixture supports
+# weekly changes but no 28-day baseline. Neither week has AI traffic rows,
+# so both AI counts are null and A12 is skipped. Compare every byte.
 REPORT_DIGEST = {
-    2.633468455579586: "e5f481685dbef6f6006934aa307bb711010607926c66a28465ae6e7354055cae",
-    2.6334684555795866: "a706228d8114f582367c9a6259b61d38005a96cae4a13af0dbd40f81780bf8d1",
+    2.633468455579586: "fe50537cb843420312b4d1931545e39509bac698dcaaaaf11f4d056459cd0dd9",
+    2.6334684555795866: "8e9f18aee0c6cf41534f237c622980bae6dcf94516ad0259afd1b13195151aea",
 }.get(1 + math.log10(1 + 42))
 REPORT_CALLS = {"query": 4, "report_with_metadata": 2}
 EXPECTED = {

@@ -1,15 +1,14 @@
 """A4/A5: site_url / property_id / production_hosts resolve from tool parameters,
 not just environment variables, with the tool parameter always winning.
 
-get_connectors is monkeypatched so these tests never construct a real Google
-connector or touch the network; they only assert what server.py resolves and
-passes down.
+Most tests replace get_connectors. The host guard tests use the real factory
+and replace its lazy loader so they can also run without Google's SDKs.
 """
 from unittest.mock import Mock
 
 import pytest
 
-from seo_pulse_mcp import server
+from seo_pulse_mcp import connectors, server
 
 
 def _fake_connectors(monkeypatch):
@@ -108,26 +107,23 @@ def test_ga4_report_rejects_non_numeric_property_id(monkeypatch):
 # not just the environment variable, when site_url is supplied (spec 2.3) -------
 
 def test_gsc_query_google_mode_not_blocked_when_site_url_resolves_hosts(monkeypatch):
-    import seo_pulse_mcp.connectors.google as g
     monkeypatch.setenv("SEO_PULSE_CONNECTOR", "google")
     monkeypatch.delenv("SEO_PULSE_PRODUCTION_HOSTS", raising=False)
-    fake_gsc = Mock()
-    fake_gsc.query.return_value = []
-    fake_gsc_cls = Mock(return_value=fake_gsc)
-    monkeypatch.setattr(g, "GoogleGSCConnector", fake_gsc_cls)
-    monkeypatch.setattr(g, "GoogleGA4Connector", Mock(return_value=Mock()))
+    adapter = Mock(spec=["GoogleGSCConnector", "GoogleGA4Connector"])
+    adapter.GoogleGSCConnector.return_value.query.return_value = []
+    monkeypatch.setattr(connectors, "google_adapter", lambda: adapter)
 
     server.gsc_query("2026-01-01", "2026-01-02", ["query"], site_url="sc-domain:lslabs.tw")
 
-    assert fake_gsc_cls.call_args.kwargs["site_url"] == "sc-domain:lslabs.tw"
+    adapter.GoogleGSCConnector.assert_called_once_with(site_url="sc-domain:lslabs.tw")
 
 
 def test_gsc_query_google_mode_still_blocked_without_site_url(monkeypatch):
-    import seo_pulse_mcp.connectors.google as g
     monkeypatch.setenv("SEO_PULSE_CONNECTOR", "google")
     monkeypatch.delenv("SEO_PULSE_PRODUCTION_HOSTS", raising=False)
-    monkeypatch.setattr(g, "GoogleGSCConnector", Mock())
-    monkeypatch.setattr(g, "GoogleGA4Connector", Mock())
+    load_adapter = Mock()
+    monkeypatch.setattr(connectors, "google_adapter", load_adapter)
 
     with pytest.raises(ValueError, match="SEO_PULSE_PRODUCTION_HOSTS"):
         server.gsc_query("2026-01-01", "2026-01-02", ["query"])
+    load_adapter.assert_not_called()

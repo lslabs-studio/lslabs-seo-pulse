@@ -26,10 +26,13 @@ def test_mcp_manifests_launch_with_uv_not_bare_python3():
         args = server["args"]
         assert args[:2] == ["run", "--project"], f"{name}: 必須以專案為單位執行"
         assert args[2] == project, f"{name}: --project 指向錯誤"
+        assert "--locked" in args, f"{name}: 啟動外掛時不應重寫 lockfile"
+        if project == ".":
+            assert server["cwd"] == project
         assert "--extra" in args and args[args.index("--extra") + 1] == "google", (
             f"{name}: 必須安裝 google 依賴，否則 Google 模式無法啟動"
         )
-        assert args[-3:] == ["python", "-m", "seo_pulse_mcp.server"], f"{name}: 入口模組不符"
+        assert args[-4:] == ["python", "-I", "-m", "seo_pulse_mcp.server"], f"{name}: 入口模組不符"
         assert "python3" not in json.dumps(server), f"{name}: 不得再出現 python3"
 
 
@@ -37,3 +40,20 @@ def test_uv_lock_committed_and_matches_project_name():
     lock = ROOT / "uv.lock"
     assert lock.exists(), "uv.lock 必須提交，讓 uv run 在使用者機器上可重現"
     assert 'name = "seo-pulse-mcp"' in lock.read_text(encoding="utf-8")
+
+
+def test_stdio_smoke_respects_host_working_directory(monkeypatch, tmp_path):
+    from scripts.smoke_stdio_client import _server_params
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SEO_PULSE_TRANSPORT", "http")
+    monkeypatch.setenv("SEO_PULSE_GOOGLE_CLIENT_SECRET", "unused-example-path")
+    claude = _server_params(".mcp.json")
+    codex = _server_params(".codex-mcp.json")
+    assert claude.cwd is None or Path(claude.cwd) == tmp_path
+    assert Path(codex.cwd) == ROOT
+    assert str(ROOT) in claude.args
+    for params in (claude, codex):
+        assert params.env["SEO_PULSE_CONNECTOR"] == "fixture"
+        assert params.env["SEO_PULSE_TRANSPORT"] == "stdio"
+        assert "SEO_PULSE_GOOGLE_CLIENT_SECRET" not in params.env

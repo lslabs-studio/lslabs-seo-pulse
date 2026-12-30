@@ -89,8 +89,10 @@ def test_weekly_report_windows_baseline_and_daily_rows():
         'previous': {'start': '2026-09-28', 'end': '2026-10-04'},
         'baseline': {'start': '2026-09-07', 'end': '2026-10-04', 'weeks': 4}}
     by_window = {(start, end): dims for start, end, dims in gsc.calls}
-    assert 'date' in by_window[('2026-10-05', '2026-10-11')]  # A14 needs daily rows
-    assert 'date' in by_window[('2026-09-28', '2026-10-04')]
+    assert by_window[('2026-09-07', '2026-10-11')] == ['date']  # A14 only reads daily controls
+    assert by_window[('2026-10-05', '2026-10-11')] == ['query', 'page']
+    assert by_window[('2026-09-28', '2026-10-04')] == ['query', 'page']
+    assert by_window[('2026-09-07', '2026-10-04')] == ['query']  # A8 only checks query presence
     assert report['totals']['gsc']['baseline_weekly_avg']['clicks'] == 10  # 40 over 4 weeks, not the sum
 
 
@@ -117,7 +119,8 @@ def test_weekly_report_on_fixture_keeps_quality_and_is_compact():
     assert all('data_quality' not in f for f in report['findings'])
     assert report['totals']['ga4']['current']['sessions'] == 140
     assert report["data_scope"]["gsc"]["baseline_days"] == 7
-    assert [item['rules'] for item in report['not_evaluated']] == ['A1/A2', 'A13']
+    assert all(report["totals"]["ga4"][key]["ai_sessions"] is None for key in ("current", "previous"))
+    assert [item['rules'] for item in report['not_evaluated']] == ['A1/A2', 'A12', 'A13']
 
 
 def test_weekly_report_lists_rules_without_baseline():

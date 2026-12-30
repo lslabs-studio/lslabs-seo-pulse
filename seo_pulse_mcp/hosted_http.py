@@ -11,7 +11,9 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from .auth import (CALLBACK_PATH, GEMINI_REDIRECT_HOST, SCOPE, AccessPolicy, StatelessOAuthProvider, TokenCodec)
-from .branding import WEBSITE_URL
+from .branding import WEBSITE_URL, branding_enabled
+from .messages import language
+from .query_limits import query_limit
 
 DEFAULT_REDIRECT_HOSTS = ("chatgpt.com", "chat.openai.com", "claude.ai", "claude.com", GEMINI_REDIRECT_HOST)
 DEFAULT_ORIGINS = ("https://chatgpt.com", "https://chat.openai.com", "https://claude.ai")
@@ -67,6 +69,9 @@ class HostedConfig:
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
+        language(env)
+        branding_enabled(env)
+        query_limit(env, hosted=True)
         public_url = (env.get("SEO_PULSE_PUBLIC_URL") or "").strip().rstrip("/")
         parsed = urlparse(public_url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.path not in ("", "/"):

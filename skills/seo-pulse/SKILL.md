@@ -1,9 +1,9 @@
 ---
 name: seo-pulse
-description: 站主或行銷人想知道網站流量從哪裡變了、Google 搜尋的點擊或曝光是否下降、訪客完成的重要動作有沒有變化時，使用已授權的 GSC 或 GA4 做唯讀健檢。也能依要求產生繁中週報。
+description: 站主或行銷人想知道網站流量從哪裡變了、Google 搜尋的點擊或曝光是否下降、訪客完成的重要動作有沒有變化時，使用已授權的 GSC 或 GA4 做唯讀健檢。也能依要求產生繁中或英文週報。
 ---
 
-使用繁體中文。所有工具都是唯讀，不會修改網站。所選清單項目的 `fake` 或結果的 `fixture` 為 true 時，回答與週報都標明示範資料。後續明細沒有旗標時仍沿用清單標記。
+依提問者的語言回覆。報表預設繁中，伺服器也可設定為英文。所有工具都是唯讀，不會修改網站。所選清單項目的 `fake` 或結果的 `fixture` 為 true 時，回答與週報都標明示範資料。後續明細沒有旗標時仍沿用清單標記。
 
 ## 從站主的問題開始
 
@@ -13,7 +13,7 @@ description: 站主或行銷人想知道網站流量從哪裡變了、Google 搜
 
 問 Google 自然搜尋流量是否造成訂單或詢問變化，選 `google_outcomes`，使用 GA4 正式主機的 google / Organic Search 資料。每百次工作階段的事件數不能代替購買率。先對照事件定義及後台紀錄。問全站重要事件用 `actions`。
 
-若要比較相鄰兩週各管道的工作階段數，直接呼叫一次 `ga4_compare_weeks(end_date=...)`，不先做健檢。依 `sessionDefaultChannelGroup` 分組加總 `current`、`previous` 各期的 `sessions`，核對兩期 `data_quality`。缺列或缺值保留未知，品質受限只列觀測值。
+若要比較相鄰兩週各管道的工作階段數，直接呼叫一次 `ga4_compare_weeks(end_date=...)`，不先做健檢。核對兩期 `data_quality`，按 `sessionDefaultChannelGroup` 讀取 `channel_sessions` 的工作階段數，僅在 `channels_comparable` 為 true 時比較。舊版未提供合計時，只能在兩期明細可比較且未截斷時分組加總 `sessions`。缺列或缺值保留未知，品質受限只列觀測值。
 
 「我的人怎麼變少了？」先看 `website_checkup(question="traffic")`，用工作階段描述造訪次數。問「Google 是不是比較少帶人來？」選 `search`。問「還有人送出表單或購買嗎？」選 `actions`，指出 GA4 能看到的是已設定的重要事件次數。指定日曆月份或任意期間時用底層查詢工具依原日期查詢，別用 28 天代替整個月。
 
@@ -61,12 +61,12 @@ description: 站主或行銷人想知道網站流量從哪裡變了、Google 搜
 - 完整週報用 `weekly_report(format="markdown")`。核對頁首的本週、上週日期與 GSC 表的「前四週平均」。
 - 結構化明細或基準期起訖用 `weekly_report(format="json")`。從 `periods.current`、`periods.previous`、`periods.baseline` 核對三期日期。`findings` 最多列出 `top_n` 筆，總數看 `findings_total`。
 
-回傳的 Markdown 就是整份週報，只替換以下兩段以「> 由 AI」開頭的佔位文字。
+回傳的 Markdown 就是整份週報，只替換以下兩段以「> 由 AI」或「> AI:」開頭的佔位文字。
    - 「本週摘要」：3 句內。先依全站控制數字說點擊與曝光的方向與幅度；無法計算時明說資料不足，再說最重要的一到兩個發現及其資料限制。
    - 「下週建議」：最多 5 條。每條依序寫頁面或查詢、本週／上週／變化%、可能原因、動作、規則 ID；依週報的 P0、P1、P2 排序，一條只對應一個異常。
    其餘標題、表格、資料品質與頁尾原樣保留，數字一個都不能改。
 
-追查單一頁面或查詢才用 `gsc_query`。單次 GA4 查詢用 `ga4_report(include_metadata=True)` 保留品質資訊。
+追查單一頁面或查詢才用 `gsc_query`。`gsc_compare_weeks` 的 `gsc_comparable` 為 false 時不報週跌幅。傳入 `detect_anomalies` 時保留每一期的 `data_quality`。單次 GA4 查詢用 `ga4_report(include_metadata=True)` 保留品質資訊。遇到 `truncated=true` 就說明只顯示部分明細，不能加總或用於異常偵測。需要完整明細時縮短期間或加上適用的篩選條件。
 
 ## 寫作規則
 - 數字只能來自版面上的表格。變化欄顯示「無法計算」就照寫，不推算、不補值、不改寫成另一個數。
@@ -78,5 +78,5 @@ description: 站主或行銷人想知道網站流量從哪裡變了、Google 搜
 
 ## 不要做的事
 - 不替使用者決定門檻。門檻定義在 `docs/rules.md`，要調整請使用者傳 `rules` 參數。
-- 不產生第二份版面、不改標題、不在頁尾以外加署名。
+- 保留原有標題與版面。沒有頁尾時不加署名或連結。
 - 不用原始 rows 自行加總後取代 `weekly_report` 的數字。

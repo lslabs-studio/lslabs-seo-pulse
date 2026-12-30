@@ -43,7 +43,8 @@ def google_transport(email="invited@example.com", scope=SCOPES, refresh_token="g
         form = parse_qs(request.content.decode())
         assert form["code_verifier"][0] and form["client_secret"] == ["google-secret"]
         id_token = jwt.encode({"iss": "https://accounts.google.com", "aud": "google-cid", "sub": "google-sub-1",
-                               "email": email, "email_verified": True, "exp": time.time() + 600}, "x", "HS256")
+                               "email": email, "email_verified": True, "exp": time.time() + 600},
+                              "fixture-signing-key-" * 2, "HS256")
         body = {"access_token": "google-at", "expires_in": 3599, "scope": scope, "token_type": "Bearer",
                 "id_token": id_token}
         if refresh_token:

@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import hashlib
-import importlib
 import json
 import re
 import sys
@@ -49,18 +48,13 @@ def _load_server():
         sys.path.insert(0, str(ROOT))
     from seo_pulse_mcp import server
 
-    try:
-        importlib.import_module("mcp.server.fastmcp")
-    except ImportError as exc:
-        raise SystemExit("找不到官方 mcp SDK，無法產生合約 / the real `mcp` SDK is required") from exc
-    if not hasattr(server.mcp, "list_tools"):
-        raise SystemExit("伺服器使用的是替代 stub，無法產生合約 / server fell back to the stub FastMCP")
-    return server
+    # Pin the canonical labels even when the maintainer runs the tools in English.
+    return server.build_mcp(tool_language="zh-TW")
 
 
 def build_contract():
     server = _load_server()
-    tools = asyncio.run(server.mcp.list_tools())
+    tools = asyncio.run(server.list_tools())
     entries = []
     for tool in sorted(tools, key=lambda t: t.name):
         description = tool.description or ""
